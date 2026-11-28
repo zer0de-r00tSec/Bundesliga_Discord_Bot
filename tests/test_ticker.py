@@ -82,7 +82,7 @@ class FakePub:
         self.files.append(file)
         return types.SimpleNamespace(id=self._id, jump_url="x")
 
-    async def edit(self, ch, mid, embed, file=None):
+    async def edit(self, ch, mid, embed, file=None, content=None):
         self.edits.append((ch, mid, embed))
         self.edit_files.append(file)
         return True

@@ -1,7 +1,7 @@
 """Zufällige Sprüche aus app/assets/sprueche.yaml.
 
 - Datei wird bei jeder Änderung automatisch neu geladen (kein Neustart nötig).
-- Platzhalter: {team} {gegner} {heim} {gast} {sieger} {verlierer} {name} {stand}
+- Platzhalter: {team} {gegner} {heim} {gast} {sieger} {verlierer} {name} {stand} {minute} {n}
   Unbekannte Platzhalter bleiben einfach stehen, kaputte Zeilen werfen keinen Fehler.
 - seed: gleicher Seed → gleicher Spruch (wichtig, wenn eine Tor-Nachricht später editiert wird).
 """
@@ -28,6 +28,21 @@ DEFAULTS: dict[str, list[str]] = {
     "abpfiff_remis": ["Punkteteilung."],
     "tagesstart": ["Heute wird Fußball gespielt – alles andere ist egal. 🏟️"],
     "willkommen": ["**{name}** betritt die Kurve – willkommen!"],
+    "karte_gelb": ["Gelb für {name}."],
+    "karte_rot": ["Rot! {team} nur noch zu zehnt."],
+    "karte_gelbrot": ["Gelb-Rot für {name}!"],
+    "var": ["Der Videobeweis entscheidet."],
+    "elfmeter_verschossen": ["Verschossen!"],
+    "bilanz_dominanz": ["{team} hat das Spiel im Griff."],
+    "bilanz_offen": ["Offener Schlagabtausch."],
+    "bilanz_zaeh": ["Viel Mittelfeld, wenig Strafraum."],
+    "druckphase": ["{team} macht Druck!"],
+    "schluss_offen": ["Alles offen beim {stand}!"],
+    "schluss_knapp": ["Geht für {team} noch was?"],
+    "schluss_klar": ["Das Ding ist durch."],
+    "aufstellung": ["Die Aufstellungen sind da!"],
+    "vorbericht": ["Gleich geht's los – der Vorbericht."],
+    "abo_willkommen": ["{team} ist abonniert! 📬"],
 }
 
 _cache: dict[str, list[str]] = {}

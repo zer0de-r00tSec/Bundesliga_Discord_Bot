@@ -285,6 +285,135 @@ live_dabei:
   - "Der Ticker ist da – so steht's gerade."
   - "Kurz verpennt? Hier ist der Zwischenstand."
 
+# ══ Live-Daten (nur mit API-Football) ═════════════════════════════════════════
+# Zusätzliche Platzhalter: {minute} Spielminute · {n} Anzahl (z.B. Schüsse)
+
+# ── Karten ({name} = Spieler, {team} = sein Team) ─────────────────────────────
+karte_gelb:
+  - "Der Schiri zückt Gelb. Ab jetzt mit angezogener Handbremse, {name}."
+  - "Gelb! Das war ein Foul mit Ansage."
+  - "Verwarnung für {name} – der nächste Zweikampf wird spannend."
+  - "Gelbe Karte. Taktisches Foul, alle wissen's."
+  - "Da gibt's nix zu diskutieren: Gelb."
+  - "{name} sieht Gelb und guckt ganz unschuldig. 😇"
+  - "Gelb für {team}. Der Schiri hat genug gesehen."
+  - "Notbremse light – Gelb für {name}."
+  - "Eintrag ins Notizbuch des Schiris: {name}."
+  - "Gelb! Und die Bank von {gegner} fordert schon mehr."
+
+karte_rot:
+  - "ROT! {team} muss mit zehn Mann weitermachen! 🟥"
+  - "Platzverweis! {name} geht vorzeitig duschen."
+  - "Glatt Rot! Das Stadion kocht."
+  - "Rote Karte – das könnte das Spiel kippen."
+  - "Und tschüss! {name} fliegt vom Platz."
+  - "Da gibt's keine Diskussion: Rot für {name}!"
+  - "Unterzahl für {team}! Jetzt wird's richtig schwer."
+  - "{name} verabschiedet sich früh. Der Trainer schaut finster."
+
+karte_gelbrot:
+  - "Gelb-Rot! {name} hat's übertrieben – Feierabend."
+  - "Die zweite Gelbe – und damit Rot. {team} nur noch zu zehnt!"
+  - "Ampelkarte für {name}! 🚦"
+  - "Wer zweimal foult, darf früher duschen. Gelb-Rot!"
+  - "Gelb-Rot! Da hätte der Trainer früher wechseln sollen."
+  - "{name} sammelt die zweite Gelbe ein. Unterzahl für {team}!"
+
+# ── VAR (Videobeweis) ─────────────────────────────────────────────────────────
+var:
+  - "Köln meldet sich. Alle starren auf den Bildschirm. 📺"
+  - "Der Videobeweis hat das letzte Wort."
+  - "Pause für die Technik – der VAR schaut nochmal hin."
+  - "Strich, Linie, Lupe: Der VAR entscheidet."
+  - "Der Kölner Keller hat gesprochen."
+  - "Zentimeter-Entscheidung aus dem Keller."
+
+# ── Elfmeter verschossen ──────────────────────────────────────────────────────
+elfmeter_verschossen:
+  - "Verschossen! Der Keeper ist der Held des Moments. 🧤"
+  - "Vom Punkt vergeben! {gegner} atmet auf."
+  - "Nicht drin! Der Elfer bleibt ungenutzt."
+  - "Pfosten, Keeper oder Tribüne – Hauptsache nicht drin."
+  - "{name} vergibt vom Punkt! Was für eine Szene."
+  - "Gehalten! Die Kurve von {gegner} tobt."
+  - "Elfmeter verschossen – das wird {team} noch ärgern."
+
+# ── Zwischenbilanz (15'/30'/60'/75') ──────────────────────────────────────────
+bilanz_dominanz:
+  - "{team} hat das Spiel im Griff."
+  - "Einbahnstraße Richtung Tor von {gegner}."
+  - "{team} drückt, {gegner} verteidigt."
+  - "Klare Sache bisher: {team} ist tonangebend."
+  - "{gegner} kommt kaum hinten raus."
+  - "Das ist ein Spiel auf ein Tor – {team} macht Druck."
+  - "{team} spielt, {gegner} rennt hinterher."
+
+bilanz_offen:
+  - "Offener Schlagabtausch – hier geht's hin und her."
+  - "Ein munteres Spielchen mit Chancen auf beiden Seiten."
+  - "Keiner versteckt sich. So soll's sein!"
+  - "Rauf und runter – das macht Spaß zuzuschauen."
+  - "Beide Teams wollen hier gewinnen. Mehr davon!"
+
+bilanz_zaeh:
+  - "Viel Mittelfeld, wenig Strafraum. Zäh."
+  - "Abtasten ist angesagt. Torchancen: Mangelware."
+  - "Ein Spiel für Taktik-Feinschmecker. Für alle anderen: Geduld."
+  - "Bisher eher Schach als Fußball."
+  - "Die Abwehrreihen stehen. Hier fehlt der zündende Funke."
+  - "Wenig los vor den Toren – da geht noch mehr!"
+
+# ── Druckphase ({n} = Schüsse) ────────────────────────────────────────────────
+druckphase:
+  - "{team} wacht auf! Da liegt was in der Luft. 🔥"
+  - "Jetzt brennt's lichterloh im Strafraum von {gegner}!"
+  - "{team} schnürt {gegner} ein!"
+  - "Welle um Welle rollt auf das Tor von {gegner}."
+  - "{gegner} wankt – hält das Bollwerk?"
+  - "Das riecht nach Tor! {team} ist am Drücker."
+  - "{team} macht jetzt richtig Dampf!"
+
+# ── Schlussphase (ab 80') ─────────────────────────────────────────────────────
+schluss_offen:
+  - "Alles offen beim {stand}! Wer hat noch Kraft?"
+  - "Zehn Minuten Herzrasen – beim {stand} ist alles drin."
+  - "Remis-Alarm oder Last-Minute-Drama? Noch ist alles möglich."
+  - "Beim {stand} kann ein Moment alles entscheiden."
+
+schluss_knapp:
+  - "{team} braucht noch ein Tor – geht da noch was?"
+  - "Kann {team} noch ausgleichen? Die Uhr tickt."
+  - "{gegner} zittert sich dem Sieg entgegen – {team} wirft alles nach vorne."
+  - "Nur ein Tor! {team} muss jetzt kommen."
+  - "Noch ist {team} nicht geschlagen …"
+
+schluss_klar:
+  - "Das Ding ist durch. {team} spielt es locker runter."
+  - "Hier brennt nichts mehr an – {team} sammelt die Punkte ein."
+  - "Die Messe ist gelesen. Glückwunsch, {team}."
+  - "Bei {gegner} geht der Blick schon auf das nächste Spiel."
+
+# ── Aufstellung (vor Anpfiff, Spiel-Channel) ──────────────────────────────────
+aufstellung:
+  - "Die Aufstellungen sind da! Hat der Trainer alles richtig gemacht?"
+  - "Startelf raus – jetzt wird gefachsimpelt. 📋"
+  - "Die Karten liegen auf dem Tisch: So spielen {heim} und {gast}."
+  - "Wer spielt, wer sitzt? Hier ist die Antwort."
+  - "Aufstellung offiziell! Gleich geht's los."
+
+# ── Vorbericht (einige Stunden vor Anpfiff, Spiel-Channel) ────────────────────
+vorbericht:
+  - "Noch ein paar Stunden – hier ist alles, was ihr wissen müsst."
+  - "Matchday! Wer fehlt, wie lief's zuletzt? Der Vorbericht."
+  - "Bevor's losgeht: Ausfälle und direkte Duelle im Überblick."
+  - "Die Vorfreude steigt. Hier der Check vor dem Spiel."
+
+# ── Vereins-Abo (DM) ──────────────────────────────────────────────────────────
+abo_willkommen:
+  - "Abgemacht! Ab jetzt verpasst du kein Spiel von {team} mehr. 📬"
+  - "{team} ist abonniert. Wir melden uns, wenn's rappelt!"
+  - "Eingetragen! Tore, Karten und Endstand von {team} kommen direkt zu dir."
+
 # ── Willkommen (neue Mitglieder) ──────────────────────────────────────────────
 willkommen:
   - "**{name}** betritt die Kurve – willkommen!"

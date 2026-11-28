@@ -14,6 +14,10 @@ Ablauf pro Tick
        ft:{id}                    Abpfiff inkl. Torschützenliste
        table:{liga}:{datum}       Tabelle nach dem letzten Spiel des Tages
        conf:{datum}:{channel}     Live-Konferenz (eine Nachricht, wird laufend editiert)
+       x:{id}:{art}:…             Live-Ereignisse aus API-Football: Karten, Wechsel, VAR, verschossene
+                                  Elfmeter, Zwischenbilanz, Druckphase, Schlussphase (siehe narrator.py)
+       mc:pv:{id} / mc:lu:{id}    Vorbericht / Aufstellung (nur Spiel-Channel, nur mit API-Football)
+       dm:{event}                 Vereins-Abo: an Abonnenten verschickt (app/notifier.py)
      Dieselben Spiel-Events gibt es mit Präfix "mc:" für den eigenen Spiel-Channel
      (mc:ko:{id}, mc:goal:{id}:{h}-{a}, mc:ht:{id}, mc:ft:{id} …), siehe app/channels.py.
   5. schlafen: im Spiel `poll_interval`, sonst bis kurz vor dem nächsten Anstoß.
@@ -32,7 +36,9 @@ from datetime import date, datetime, timedelta
 import discord
 
 from app import formatters as fmt
+from app import live_formatters as lfmt
 from app import score_card, sprueche
+from app.apifootball import narrator
 from app.config import CUP_LEAGUES, settings
 from app.db import AsyncSessionLocal
 from app.matchdata import MatchSnapshot, halftime_postable, halftime_reached, parse_match
@@ -80,11 +86,16 @@ class TickerStatus:
 
 class Ticker:
     def __init__(self, client: OpenLigaDBClient, bot: discord.Client, publisher: Publisher | None = None,
-                 channels=None):
+                 channels=None, af=None, notifier=None):
         self.client = client
         self.bot = bot
         self.pub = publisher or Publisher(bot)
         self.channels = channels  # ChannelManager oder None (nur Konferenz)
+        self.af = af              # AfService (API-Football) oder None
+        self.notifier = notifier  # Notifier (Vereins-Abos per DM) oder None
+        self._ol: dict[int, MatchSnapshot] = {}   # reiner OpenLigaDB-Stand (vor dem Anreichern)
+        self._sigs: dict[str, list[tuple]] = {}  # Doppelt-Schutz für Live-Ereignisse
+        self._ext: list[Match] = []               # Spiele im erweiterten Fenster (Vorbericht/Aufstellung)
         self.status = TickerStatus()
         self._wake = asyncio.Event()
         self._force_full_sync = False
@@ -183,6 +194,30 @@ class Ticker:
         for g in groups:
             await self._refresh_group(*g, now=now)
 
+        # API-Football: zuordnen, abfragen, OpenLigaDB-Stand anreichern; Vorbericht + Aufstellung
+        ext: list[Match] = []
+        if self.af is not None and self.af.enabled:
+            ahead = max(timedelta(hours=settings.api_football_preview_hours),
+                        timedelta(minutes=settings.api_football_lineup_minutes))
+            async with AsyncSessionLocal() as session:
+                ext = await get_matches_between(session, now - max_dur, now + ahead + timedelta(minutes=1))
+            try:
+                await self.af.refresh(ext, now)
+            except Exception:
+                logger.exception("API-Football-Abfrage fehlgeschlagen – Ticker läuft mit OpenLigaDB weiter")
+            for m in active:
+                ol = self._ol.get(m.match_id)
+                if ol is not None:
+                    self._snaps[m.match_id] = self.af.enrich(ol, now)
+            future = [m for m in ext if self._kickoff(m) > now - timedelta(minutes=5)]
+            if future:
+                posted |= await ev_repo.posted_keys_for([m.match_id for m in future])
+                try:
+                    await self._prematch(future, posted, now)
+                except Exception:
+                    logger.exception("Vorbericht/Aufstellung fehlgeschlagen")
+        self._ext = ext
+
         for m in active:
             snap = self._snaps.get(m.match_id)
             if snap is None:
@@ -205,6 +240,14 @@ class Ticker:
         started = [m for m in active if self._kickoff(m) <= now]
         if started:
             return settings.poll_interval_live_seconds
+        delay = await self._next_delay_idle(active, now)
+        if self.af is not None and self.af.enabled:
+            wake = self.af.next_wake(self._ext, now)  # Aufstellung/Vorbericht rechtzeitig holen
+            if wake is not None:
+                delay = min(delay, wake)
+        return delay
+
+    async def _next_delay_idle(self, active: list[Match], now: datetime) -> float:
         lead = timedelta(minutes=settings.pre_kickoff_wake_minutes)
         if active:  # Spiele im Vorlauf: bis zum Anstoß schlafen (max. 5 Min. am Stück)
             nxt = min(self._kickoff(m) for m in active)
@@ -236,7 +279,8 @@ class Ticker:
         self._marks[key] = mark
         self._last_fetch[key] = time.monotonic()
         for s in snaps:
-            self._snaps[s.match_id] = s
+            self._ol[s.match_id] = s
+            self._snaps[s.match_id] = self.af.enrich(s, now) if self.af is not None else s
         logger.debug("Spieltag %s/%s geladen (%d Spiele, Marke %s)", league, day, len(snaps), mark)
 
     # ── Events eines Spiels ──────────────────────────────────────────────────
@@ -287,19 +331,31 @@ class Ticker:
         if mc:
             await self._process_dest(snap, posted, now, MC, mc)
 
+    def _push(self, text: str) -> str | None:
+        return text if settings.push_content else None
+
     async def _process_dest(self, snap: MatchSnapshot, posted: set[str], now: datetime, p: str, ch: int) -> None:
         mid = snap.match_id
         ko_key, ht_key, ft_key = f"{p}ko:{mid}", f"{p}ht:{mid}", f"{p}ft:{mid}"
+        live = snap.live
+        # API-Football sagt "noch nicht angepfiffen" → Anpfiff-Post abwarten (Anstoß verzögert sich)
+        if (live is not None and not live.started and not snap.finished and ko_key not in posted
+                and now - snap.kickoff_utc < timedelta(minutes=45)):
+            return
         # Bot hat ein Spiel erst nach Abpfiff gesehen → nicht nachträglich alles spammen
         catch_up = snap.finished and ko_key not in posted
         # Bot steigt mitten im Spiel ein → EINE Zwischenstand-Karte, Bisheriges still markieren
-        late_join = (not snap.finished and ko_key not in posted and now - snap.kickoff_utc > LATE_JOIN)
+        if live is not None and live.started and live.minute is not None:
+            running_long = live.minute > LATE_JOIN.total_seconds() / 60
+        else:
+            running_long = now - snap.kickoff_utc > LATE_JOIN
+        late_join = not snap.finished and ko_key not in posted and running_long
 
         if late_join:
             embed = fmt.embed_match_detail(snap)
             embed.title = f"📡 Live dabei: {snap.home.name} – {snap.away.name}"
             embed.description = f"*{sprueche.pick('live_dabei')}*\n{embed.description or ''}"
-            msg = await self.pub.send(ch, embed)
+            msg = await self.pub.send(ch, embed, None, self._push(f"📡 Live dabei: {lfmt.scoreline(snap)}"))
             if not msg:
                 return
             await self._mark(posted, ko_key, mid, ch, msg)
@@ -312,6 +368,7 @@ class Ticker:
             # Halbzeit nur still markieren, wenn sie schon vorbei ist – sonst kommt sie noch regulär
             if ht_key not in posted and halftime_reached(snap, now) and not halftime_postable(snap, now):
                 await self._mark(posted, ht_key, mid, ch, None)
+            await self._process_extras(snap, posted, ch, p, silent=True)
             self._status(mid, p, "live")
             logger.info("Später Einstieg %s%s (%s – %s, %d:%d): Zwischenstand gepostet, %d Tore still markiert",
                         p, mid, snap.home.name, snap.away.name, *snap.score, len(snap.goals))
@@ -323,35 +380,190 @@ class Ticker:
                 await self._mark(posted, ko_key, mid, ch, None)
             else:
                 embed, file = await fmt.embed_kickoff(snap)
-                msg = await self.pub.send(ch, embed, file)
+                msg = await self.pub.send(ch, embed, file, self._push(lfmt.push_kickoff(snap)))
                 if settings.score_cards:
                     await score_card.warm_up(snap)  # Wappen in Kartengröße vorrendern
                 if msg:
                     await self._mark(posted, ko_key, mid, ch, msg)
                     self._status(mid, p, "live")
                     logger.info("Anpfiff %s%s: %s – %s", p, mid, snap.home.name, snap.away.name)
+                    if not p:
+                        await self._notify(f"ko:{mid}", snap, "ko", lfmt.push_kickoff(snap),
+                                           lambda: fmt.embed_kickoff(snap))
                 else:
                     return  # Discord-Problem → nächster Tick versucht es erneut
 
         await self._process_goals(snap, posted, ch, catch_up, p)
+        await self._process_extras(snap, posted, ch, p, silent=catch_up)
+        stats_here = "stats" in (settings.match_event_set if p else settings.conference_event_set)
 
         # Halbzeit – OpenLigaDB trägt "Halbzeit 0:0" schon beim Anpfiff ein, daher zeitbasiert
+        # (mit API-Football: echter Halbzeitpfiff)
         if ht_key not in posted and halftime_reached(snap, now):
             if not halftime_postable(snap, now):  # beendet oder 2. Hälfte läuft schon lange
                 await self._mark(posted, ht_key, mid, ch, None)
             else:
-                msg = await self.pub.send(ch, *await fmt.post_halftime(snap))
+                embed, file = await fmt.post_halftime(snap)
+                if stats_here:
+                    lfmt.add_stats(embed, snap, final=False)
+                msg = await self.pub.send(ch, embed, file, self._push(lfmt.push_halftime(snap)))
                 if msg:
                     await self._mark(posted, ht_key, mid, ch, msg)
                     logger.info("Halbzeit %s%s: %s", p, mid, snap.halftime)
+                    if not p:
+                        await self._notify(f"ht:{mid}", snap, "ht", lfmt.push_halftime(snap),
+                                           lambda: lfmt.add_stats(fmt.embed_halftime(snap), snap, final=False))
 
         # Abpfiff
         if snap.finished and ft_key not in posted:
-            msg = await self.pub.send(ch, *await fmt.post_fulltime(snap))
+            embed, file = await fmt.post_fulltime(snap)
+            if stats_here:
+                lfmt.add_stats(embed, snap, final=True)
+            msg = await self.pub.send(ch, embed, file, self._push(lfmt.push_fulltime(snap)))
             if msg:
                 await self._mark(posted, ft_key, mid, ch, msg)
                 self._status(mid, p, "ft")
                 logger.info("Abpfiff %s%s: %s %d:%d %s", p, mid, snap.home.name, *snap.score, snap.away.name)
+                if not p and not catch_up:
+                    await self._notify(f"ft:{mid}", snap, "ft", lfmt.push_fulltime(snap),
+                                       lambda: lfmt.add_stats(fmt.embed_fulltime(snap), snap, final=True))
+
+    # ── Live-Ereignisse aus API-Football ─────────────────────────────────────
+    def _duplicate(self, dest: str, item: narrator.Item, player: str | None) -> bool:
+        """Gleiche Karte/VAR-Szene, nur mit korrigierter Minute? → nicht nochmal posten."""
+        if item.kind not in ("yellow", "red", "yellow_red", "var", "penalty_miss") or not player:
+            return False
+        try:
+            minute = int(item.minute.split("+")[0].rstrip("'"))
+        except ValueError:
+            return False
+        sig = (item.kind, item.side, player.strip().lower())
+        seen = self._sigs.setdefault(dest, [])
+        for kind, side, name, m in seen:
+            if (kind, side, name) == sig and abs(m - minute) <= 3:
+                return True
+        seen.append((*sig, minute))
+        return False
+
+    async def _process_extras(self, snap: MatchSnapshot, posted: set[str], ch: int, p: str,
+                              silent: bool = False) -> None:
+        fx = getattr(snap.live, "fixture", None) if snap.live else None
+        if fx is None:
+            return
+        mid = snap.match_id
+        allowed = settings.match_event_set if p else settings.conference_event_set
+        home, away = lfmt.short(snap.home), lfmt.short(snap.away)
+        items = narrator.event_items(fx, home, away, seed=mid)
+
+        # Zwischenbilanz / Druckphase / Schlussphase (nur während das Spiel läuft)
+        minute = snap.live.minute
+        if fx.live and minute is not None and fx.status in ("1H", "2H"):
+            for m in narrator.PULSE_MINUTES:
+                if minute >= m and f"{p}x:{mid}:pulse:{m}" not in posted:
+                    it = narrator.pulse(fx, m, home, away, seed=mid)
+                    if it is not None:
+                        items.append(it)
+                    elif minute - m > 6:  # keine Statistik bekommen → nicht ewig warten
+                        await self._mark(posted, f"{p}x:{mid}:pulse:{m}", mid, ch, None)
+            if "pressure" in allowed and self.af is not None:
+                it = narrator.pressure(self.af.stat_history(mid), fx, home, away, mid,
+                                       self.af.pressure_state(f"{p}{mid}"))
+                if it is not None:
+                    items.append(it)
+            it = narrator.final_phase(fx, home, away, seed=mid)
+            if it is not None:
+                items.append(it)
+
+        new_subs: dict[str, list[tuple[str, narrator.Item]]] = {}
+        for it in items:
+            key = f"{p}x:{mid}:{it.key}"
+            if not p and not silent and it.kind in ("red", "yellow_red"):  # Abos: Platzverweise immer
+                await self._notify(f"x:{mid}:{it.key}", snap, "red", lfmt.push_item(snap, it),
+                                   lambda it=it: lfmt.embed_item(snap, it))
+            if key in posted or it.kind not in allowed:
+                continue
+            stale = it.kind == "pulse" and minute is not None and minute - int(it.key.split(":")[1]) > 6
+            player = it.player_out if it.kind == "sub" else it.player
+            if silent or stale or self._duplicate(f"{p}{mid}", it, player):
+                await self._mark(posted, key, mid, ch, None)
+                continue
+            if it.kind == "sub":
+                new_subs.setdefault(it.group, []).append((key, it))
+                continue
+            msg = await self.pub.send(ch, lfmt.embed_item(snap, it), None, self._push(lfmt.push_item(snap, it)))
+            if not msg:
+                return  # Reihenfolge wahren – nächster Tick
+            await self._mark(posted, key, mid, ch, msg)
+            logger.info("Live %s%s: %s %s", p, mid, it.kind, it.title)
+        for group in new_subs.values():
+            msg = await self.pub.send(ch, lfmt.embed_subs(snap, [it for _, it in group]))
+            if not msg:
+                return
+            for key, _ in group:
+                await self._mark(posted, key, mid, ch, msg)
+
+    # ── Vor dem Anpfiff: Vorbericht + Aufstellung (Spiel-Channel + Abos) ─────
+    async def _prematch(self, matches: list[Match], posted: set[str], now: datetime) -> None:
+        preview_lead = timedelta(hours=settings.api_football_preview_hours)
+        wanted = settings.match_event_set
+        for m in matches:
+            mid = m.match_id
+            ko = self._kickoff(m)
+            if self.af.fixture_id(mid) is None:
+                continue
+            snap = self._snapshot_for(m)
+            if snap is None:
+                continue
+            ch = self._mc(mid)
+            fx = self.af.fixture_for(mid)
+            # Vorbericht: Ausfälle + direkter Vergleich
+            pv_key = f"{MC}pv:{mid}"
+            if ("preview" in wanted and pv_key not in posted and ko - preview_lead <= now < ko - timedelta(minutes=10)
+                    and (ch or await self._has_subscribers(snap))):  # 2 API-Anfragen nur, wenn's jemand liest
+                pv = await self.af.preview(mid)
+                embed = lfmt.embed_preview(snap, fx, pv)
+                if ch:
+                    msg = await self.pub.send(ch, embed, None, self._push(lfmt.push_preview(snap)))
+                    if not msg:
+                        continue
+                    await self._mark(posted, pv_key, mid, ch, msg)
+                else:
+                    await self._mark(posted, pv_key, mid, 0, None)
+                await self._notify(f"pv:{mid}", snap, "preview", lfmt.push_preview(snap),
+                                   lambda: lfmt.embed_preview(snap, fx, pv))
+            # Aufstellung, sobald sie da ist
+            lu_key = f"{MC}lu:{mid}"
+            if ("lineup" in wanted and lu_key not in posted and fx is not None and fx.has_lineups()
+                    and now < ko + timedelta(minutes=10)):
+                if ch:
+                    embed, file = await lfmt.post_lineup(snap, fx)
+                    msg = await self.pub.send(ch, embed, file, self._push(lfmt.push_lineup(snap)))
+                    if not msg:
+                        continue
+                    await self._mark(posted, lu_key, mid, ch, msg)
+                    logger.info("Aufstellung %s gepostet (%s – %s)", mid, snap.home.name, snap.away.name)
+                else:
+                    await self._mark(posted, lu_key, mid, 0, None)
+
+                await self._notify(f"lu:{mid}", snap, "lineup", lfmt.push_lineup(snap),
+                                   lambda snap=snap, fx=fx: lfmt.embed_lineup_text(snap, fx))
+
+    async def _has_subscribers(self, snap: MatchSnapshot) -> bool:
+        if self.notifier is None or not settings.subscriptions_enabled:
+            return False
+        try:
+            return await self.notifier.has_subscribers([snap.home.id, snap.away.id])
+        except Exception:
+            return False
+
+    async def _notify(self, key: str, snap: MatchSnapshot, kind: str, content: str, build) -> None:
+        """Vereins-Abos: Abonnenten beider Teams per DM benachrichtigen (läuft im Hintergrund)."""
+        if self.notifier is None or not settings.subscriptions_enabled:
+            return
+        try:
+            await self.notifier.publish(key, snap, kind, content, build)
+        except Exception:
+            logger.exception("Abo-Benachrichtigung %s fehlgeschlagen", key)
 
     async def _process_goals(self, snap: MatchSnapshot, posted: set[str], ch: int, catch_up: bool,
                              p: str = "") -> None:
@@ -369,9 +581,13 @@ class Ticker:
             corr_key = f"{p}corr:{mid}:{old}>{new}"
             if corr_key not in posted:
                 oh, oa = (int(x) for x in old.split("-"))
-                msg = await self.pub.send(ch, fmt.embed_goal_correction(snap, (oh, oa), snap.score))
+                msg = await self.pub.send(ch, fmt.embed_goal_correction(snap, (oh, oa), snap.score), None,
+                                          self._push(lfmt.push_correction(snap)))
                 if msg:
                     await self._mark(posted, corr_key, mid, ch, msg)
+                    if not p:
+                        await self._notify(f"corr:{mid}:{old}>{new}", snap, "correction", lfmt.push_correction(snap),
+                                           lambda: fmt.embed_goal_correction(snap, (oh, oa), snap.score))
             await ev_repo.unmark_posted(too_high)  # gleicher Stand später wieder → neu melden
             posted.difference_update(too_high)
             for k in too_high:  # auch aus dem Speicher-Netz, sonst wird das Tor nie wieder gemeldet
@@ -389,11 +605,15 @@ class Ticker:
             if catch_up:
                 await self._mark(posted, key, mid, ch, None)
             else:
-                msg = await self.pub.send(ch, *await fmt.post_goal(snap, ev, key))
+                embed, file = await fmt.post_goal(snap, ev, key)
+                msg = await self.pub.send(ch, embed, file, self._push(lfmt.push_goal(snap, ev)))
                 if not msg:
                     return  # Reihenfolge wahren – nächster Tick
                 await self._mark(posted, key, mid, ch, msg)
                 logger.info("Tor %s%s: %s %s (%s)", p, mid, ev.score_key, ev.scorer or "?", ev.minute_label)
+                if not p:
+                    await self._notify(f"goal:{mid}:{ev.score_key}", snap, "goal", lfmt.push_goal(snap, ev),
+                                       lambda ev=ev, key=key: fmt.embed_goal(snap, ev, key))
             await ev_repo.upsert_event(
                 key, mid, "goal", minute=ev.minute, home_score=ev.home, away_score=ev.away,
                 player_name=ev.scorer, team_id=team_id,
@@ -408,7 +628,8 @@ class Ticker:
             return
         ref = await self._posted_ref(key)
         if ref and ref[1]:
-            ok = await self.pub.edit(ref[0] or ch, ref[1], *await fmt.post_goal(snap, ev, key))
+            embed, file = await fmt.post_goal(snap, ev, key)
+            ok = await self.pub.edit(ref[0] or ch, ref[1], embed, file, content=self._push(lfmt.push_goal(snap, ev)))
             if ok:
                 logger.info("Tor %s %s: Schütze nachgetragen (%s)", snap.match_id, ev.score_key, ev.scorer)
         await ev_repo.upsert_event(

@@ -39,6 +39,8 @@ class GoalEvent:
     overtime: bool = False
     goal_id: int | None = None
     synthetic: bool = False  # nur aus Spielstand abgeleitet, noch ohne Tor-Details
+    assist: str | None = None          # Torvorlage (nur API-Football)
+    minute_extra: int | None = None    # Nachspielzeit-Minute (API-Football: 45+2 → minute 45, extra 2)
 
     @property
     def score_key(self) -> str:
@@ -52,6 +54,8 @@ class GoalEvent:
     def minute_label(self) -> str:
         if self.minute is None:
             return "–"
+        if self.minute_extra:
+            return f"{self.minute}+{self.minute_extra}'"
         if self.minute > 90 and not self.overtime:
             return f"90+{self.minute - 90}'"
         return f"{self.minute}'"
@@ -77,6 +81,31 @@ class TeamInfo:
 
 
 @dataclass
+class LiveInfo:
+    """Echter Live-Status aus API-Football (OpenLigaDB kennt keine Spieluhr)."""
+    status: str                    # NS, 1H, HT, 2H, ET, BT, P, FT, AET, PEN …
+    elapsed: int | None = None
+    extra: int | None = None
+    clock: str = ""                # "67'", "45+2'", "HZ", "Ende"
+    fixture: object = None         # AfFixture, Heim/Gast wie in OpenLigaDB ausgerichtet
+    fetched_at: datetime | None = None
+
+    @property
+    def started(self) -> bool:
+        return self.status not in ("NS", "TBD", "PST", "CANC", "ABD")
+
+    @property
+    def halftime_reached(self) -> bool:
+        return self.status in ("HT", "2H", "ET", "BT", "P", "FT", "AET", "PEN")
+
+    @property
+    def minute(self) -> int | None:
+        if self.elapsed is None:
+            return None
+        return self.elapsed + (self.extra or 0)
+
+
+@dataclass
 class MatchSnapshot:
     match_id: int
     league: str
@@ -98,6 +127,7 @@ class MatchSnapshot:
     viewers: int | None = None
     last_update: datetime | None = None
     raw: dict = field(default_factory=dict)
+    live: LiveInfo | None = None                  # gesetzt, wenn API-Football Daten liefert
 
 
 def _int(v) -> int | None:
@@ -246,6 +276,8 @@ def goal_events(raw: dict) -> list[GoalEvent]:
 
 def halftime_reached(snap: MatchSnapshot, now: datetime) -> bool:
     """Ist die 1. Hälfte vorbei? Erst dann ist `snap.halftime` der echte Pausenstand."""
+    if snap.live is not None and snap.live.started:  # echte Spieluhr statt Schätzung
+        return snap.live.halftime_reached and snap.halftime is not None
     if snap.finished:
         return snap.halftime is not None
     if snap.halftime is None or not snap.kickoff_utc:
@@ -257,6 +289,9 @@ def halftime_postable(snap: MatchSnapshot, now: datetime) -> bool:
     """Halbzeit-Nachricht jetzt sinnvoll? (nicht zu früh, nicht mitten in der 2. Hälfte)"""
     if snap.finished or not halftime_reached(snap, now):
         return False
+    if snap.live is not None and snap.live.started:
+        # Pause läuft, oder die 2. Hälfte ist gerade erst angepfiffen (Bot kam kurz nach dem Pfiff dran)
+        return snap.live.status == "HT" or (snap.live.status == "2H" and (snap.live.elapsed or 46) <= 52)
     return now - snap.kickoff_utc <= HALFTIME_LATEST
 
 
