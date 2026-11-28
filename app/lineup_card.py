@@ -110,7 +110,8 @@ def _team_on_pitch(d: ImageDraw.ImageDraw, players: list[AfPlayer], side: str, f
         x = PX0 + 34 + frac * (half - 60) if side == "home" else PX1 - 34 - frac * (half - 60)
         k = len(ps)
         for i, p in enumerate(ps):
-            yf = (i + 0.5) / k
+            span = min(1.0, 0.35 + 0.17 * k)  # Doppel-Sechs enger als Viererkette
+            yf = 0.5 + ((i + 0.5) / k - 0.5) * span
             if side == "away":
                 yf = 1 - yf  # gespiegelt, damit linke Seite gegen rechte Seite spielt
             y = PY0 + 50 + yf * (PY1 - PY0 - 120)

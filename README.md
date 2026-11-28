@@ -8,9 +8,9 @@ Live-Ticker für 1. und 2. Bundesliga in Discord. Datenquelle: die kostenlose
 Zwei Ausbaustufen. Beide sind optional, ohne Key läuft der Bot wie bisher.
 
 **1. Ohne API-Key (sofort nutzbar)**
-- **Push-Zeile:** Über jedem Post steht eine Textzeile wie `⚽ TOR für Bayern! Bayern 2:1 Dortmund · Kane (67')`.
-  Handy-Benachrichtigungen zeigen nur Text, nicht Bild und Embed. Jetzt steht dort alles Wichtige.
-  Aus mit `PUSH_CONTENT=false`.
+- **Push-taugliche Titel:** Die Handy-Benachrichtigung zeigt bei Bot-Posts den Embed-Titel. Darum steht dort
+  alles Wichtige: `⚽ TOOOR für FC Bayern München! 2:1 – H. Kane (67')`, `🟢 Anpfiff: Bayern – Dortmund`.
+  Wer zusätzlich eine Textzeile über jedem Post will: `PUSH_CONTENT=true` (Standard aus, sieht im Chat doppelt aus).
 - **Vereins-Abos** (siehe unten): Anpfiff, Tore, Halbzeit und Endstand des eigenen Vereins kommen per DM.
 
 **2. Mit `API_FOOTBALL_KEY`** ([api-football.com](https://www.api-football.com), Pro-Plan, 7.500 Anfragen/Tag)
@@ -20,7 +20,7 @@ Zwei Ausbaustufen. Beide sind optional, ohne Key läuft der Bot wie bisher.
 | 🗞 **Vorbericht** 3 h vor Anpfiff: Ausfälle beider Teams, letzte 5 direkte Duelle, Schiri | Spiel-Channel + Abo |
 | 📋 **Aufstellung** als Bild: Spielfeld mit beiden Formationen, Nummern, Namen, Trainer, Bank | Spiel-Channel + Abo |
 | 🟢 **Anpfiff zum echten Anstoß**: verspätete Anstöße werden erkannt | überall |
-| ⚽ **Tore in ~15 s** mit Schütze, **Vorlage** und Minute inkl. Nachspielzeit (`45+2'`) | überall + Abo |
+| ⚽ **Tore in ~10–20 s** mit Schütze, **Vorlage** und Minute inkl. Nachspielzeit (`45+2'`) | überall + Abo |
 | 🟨 Gelb · 🟥 Rot · 🟨🟥 Gelb-Rot | Rot/Gelb-Rot überall, Gelb nur Spiel-Channel |
 | 🔁 **Wechsel**: Doppelwechsel als *ein* Post | Spiel-Channel |
 | 📺 **VAR**-Entscheidungen (Tor aberkannt, Elfmeter bestätigt …) · ❌ verschossene Elfmeter | überall |
@@ -33,6 +33,10 @@ Zwei Ausbaustufen. Beide sind optional, ohne Key läuft der Bot wie bisher.
 Was wohin geht, regeln `TICKER_CONFERENCE_EVENTS` und `TICKER_MATCH_EVENTS` (siehe `.env.example`).
 Alle Texte stehen in `app/assets/sprueche.yaml` und lassen sich wie die anderen Sprüche ändern.
 
+**Schnellste Quelle gewinnt:** Kennt OpenLigaDB ein Tor früher als API-Football, wird es sofort gepostet.
+API-Football hat dann 4 Minuten Zeit nachzuziehen (Schütze/Vorlage kommen per Edit). Zieht sie nicht nach,
+war es ein Eingabefehler bei OpenLigaDB, und es kommt die übliche Korrektur.
+
 **So funktioniert es:** OpenLigaDB bleibt das Rückgrat (Spielplan, IDs, Channels, Tabelle, Torjäger).
 Der Bot ordnet jedes Spiel einmal einem API-Football-Fixture zu (Anstoßzeit + Vereinsnamen,
 gespeichert in `af_fixture_map`). Live holt er dann alle laufenden Spiele mit **einer** Anfrage
@@ -40,10 +44,10 @@ gespeichert in `af_fixture_map`). Live holt er dann alle laufenden Spiele mit **
 ein Wechsel der Quelle erzeugt also keine doppelten Posts. Fällt API-Football aus oder ist das
 Kontingent leer, läuft der Ticker mit OpenLigaDB weiter, ohne Korrektur-Spam.
 
-**Kontingent:** Live 1 Anfrage/15 s (= 240/h), Aufstellung alle 5 Min. bis sie da ist,
-Vorbericht 2 je Spiel, Zuordnung 1 je Liga. Ein voller Samstag braucht rund **2.000 Anfragen**.
+**Kontingent:** Live 1 Anfrage/10 s (= 360/h), Aufstellung alle 5 Min. bis sie da ist,
+Vorbericht 2 je Spiel, Zuordnung 1 je Liga. Ein voller Samstag braucht rund **3.000 Anfragen**.
 `API_FOOTBALL_DAILY_BUDGET` ist die harte Grenze. Unter 300 verbleibenden Anfragen wird nur noch
-alle 60 s abgefragt.
+alle 40 s abgefragt.
 
 ### Vereins-Abos (DM)
 
@@ -65,10 +69,14 @@ alle 60 s abgefragt.
    verschossenem Elfmeter, Aufstellung, Vorbericht, Statistik) in Konferenz und Test-Spiel-Channel.
    Die Daten sind ausgedacht, das Layout ist echt. `/test_aufraeumen` räumt wieder auf.
    `/abo_center` posten und Abo + Test-DM ausprobieren.
-3. **Mit Free-Key testen** (100 Anfragen/Tag): `API_FOOTBALL_KEY=…`, `API_FOOTBALL_POLL_SECONDS=120`,
-   `API_FOOTBALL_DAILY_BUDGET=95`. Dann `/af_check` (prüft Key und Liga-IDs). Achtung: Beim Free-Plan
-   sind nicht alle Saisons freigeschaltet. Steht die aktuelle Saison bei `/af_check` nicht in der Liste,
-   geht der echte Live-Test erst mit dem Pro-Plan (dann ein beliebiges Spiel mitlaufen lassen).
+3. **Mit echten Daten testen:** `/test_live quelle:echt` spielt ein **echtes, beendetes Spiel** von
+   API-Football Minute für Minute nach (Tore, Karten, Wechsel, VAR, Aufstellung, Vorbericht, Statistik),
+   in 2–4 Anfragen. Ohne `saison` wird das letzte Spiel der laufenden Saison genommen (das testet auch
+   die Zuordnung OpenLigaDB ↔ API-Football). Der **Free-Plan** (100 Anfragen/Tag) kennt nur die
+   Saisons 2022–2024, dann `saison:2024 spieltag:12 spiel:3`. Für den Free-Plan in der `.env`:
+   `API_FOOTBALL_POLL_SECONDS=120`, `API_FOOTBALL_DAILY_BUDGET=95`.
+   Rohdaten ansehen/weitergeben: `python -m tools.af_dump --liga bl1 --saison 2024 --spieltag 12`
+   speichert den Spieltag als JSON unter `data/`.
 4. **Liga-IDs prüfen:** `/af_check` listet alle deutschen Wettbewerbe bei API-Football. Stimmt eine ID nicht,
    `API_FOOTBALL_LEAGUES` anpassen. Die Frauen-Bundesliga und frühe Pokalrunden haben weniger Daten,
    fehlende Teile werden einfach weggelassen.
@@ -186,7 +194,8 @@ Admin (IDs aus `DISCORD_ADMIN_USER_IDS` **oder** Server-Admins):
 
 ## Sprüche
 
-`app/assets/sprueche.yaml` – über 250 zufällige Sprüche für Tagesstart, Vorschau, Anpfiff, Tor, Ausgleich,
+`app/assets/sprueche.yaml` – über 1.300 Sprüche (30 Tage keine Wiederholung, Verlauf in `data/sprueche_verlauf.json`;
+Konferenz und Spiel-Channel bekommen für dasselbe Ereignis denselben Spruch) für Tagesstart, Vorschau, Anpfiff, Tor, Ausgleich,
 Elfmeter, Eigentor, späte Tore, Halbzeit, Abpfiff (Sieg/Remis/0:0/Torfestival), Pokal, VAR-Korrektur
 und Willkommen. Einfach Zeilen ergänzen – der Bot lädt die Datei bei jeder Änderung selbst neu.
 Platzhalter: `{team} {gegner} {heim} {gast} {sieger} {verlierer} {stand} {name}`.

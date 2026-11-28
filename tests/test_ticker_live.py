@@ -116,18 +116,18 @@ def test_full_live_match_with_api_football(live):
     # Anstoßzeit, API sagt noch "NS" → kein Anpfiff-Post (Anstoß verzögert)
     n = len(pub.sent)
     run(t, store, KO + timedelta(minutes=2))
-    assert not any(x == "🟢 Anpfiff!" for x in titles(pub, CONF, n))
+    assert not any(x.startswith("🟢 Anpfiff") for x in titles(pub, CONF, n))
 
     # Anpfiff (verspätet um 2 Min.)
     live.set_af("1H", 1)
     run(t, store, KO + timedelta(minutes=3))
-    assert titles(pub, CONF, n)[0] == "🟢 Anpfiff!" and titles(pub, MCH, n)[0] == "🟢 Anpfiff!"
+    assert titles(pub, CONF, n)[0].startswith("🟢 Anpfiff:") and titles(pub, MCH, n)[0].startswith("🟢 Anpfiff:")
 
     # 1. Halbzeit (31'): Tor mit Vorlage, Gelb nur im Spiel-Channel, VAR in beiden
     live.set_af("1H", 31)
     run(t, store, KO + timedelta(minutes=33))
     conf = titles(pub, CONF, n)
-    assert conf[0] == "🟢 Anpfiff!" and any(x.startswith("⚽ TOOOR für FC Bayern München") for x in conf)
+    assert any(x.startswith("⚽ TOOOR für FC Bayern München") for x in conf)
     assert any(x.startswith("📺 VAR") for x in conf) and not any(x.startswith("🟨") for x in conf)
     mch = titles(pub, MCH, n)
     assert any(x.startswith("🟨 Gelbe Karte – E. Can") for x in mch)
@@ -135,8 +135,10 @@ def test_full_live_match_with_api_football(live):
     assert any(x.startswith("📊 30. Minute") for x in mch) and not any(x.startswith("📊 15. Minute") for x in mch)
     goal_post = next(e for e, _ in sent_to(pub, CONF, n) if e.title.startswith("⚽"))
     assert "Vorlage" in str(goal_post.fields) or "Vorlage" in (goal_post.description or "")
-    pushes = [c for ch, c in pub.contents if ch == CONF]
-    assert any(c and c.startswith("⚽ TOR für") and "H. Kane" in c and "12'" in c for c in pushes)
+    assert all(c is None for _, c in pub.contents)                 # PUSH_CONTENT aus → kein Extra-Text
+    assert goal_post.title.endswith("1:0 – H. Kane (12')")         # Titel = Push-Text
+    dm = next(c for k, _, c in live.notifier.calls if k == "goal:70001:1-0")
+    assert dm.startswith("⚽ TOR für") and "H. Kane" in dm and "12'" in dm
     assert ("goal:70001:1-0", "goal") in [(k, kd) for k, kd, _ in live.notifier.calls]
 
     # gleicher Stand nochmal → keine Duplikate

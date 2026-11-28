@@ -10,6 +10,7 @@ Wird das Tageskontingent knapp, wird langsamer abgefragt; ist es leer, läuft de
 """
 from __future__ import annotations
 
+import dataclasses
 import logging
 import time
 from dataclasses import dataclass, field
@@ -29,6 +30,7 @@ LINEUP_EVERY = timedelta(minutes=5)
 MAP_RETRY = timedelta(minutes=20)
 FINAL_REFETCH = timedelta(minutes=3)
 FRESH_MIN = timedelta(seconds=90)
+OL_LEAD_GRACE = timedelta(minutes=4)   # so lange darf OpenLigaDB "vorne" sein, bevor API-Football gilt
 
 
 @dataclass
@@ -53,6 +55,7 @@ class AfService:
         self._final_seen: dict[int, datetime] = {}
         self._map_tried: dict[str, datetime] = {}
         self._previews: dict[int, Preview] = {}
+        self._ol_lead: dict[int, tuple[tuple[int, int], datetime]] = {}
         self._loaded = False
         self._last_warn = 0.0
         self.last_error: str | None = None
@@ -235,7 +238,26 @@ class AfService:
             return snap
         if not prefer_af(snap, fx, self.is_fresh(snap.match_id, now)):
             return snap
-        return merge(snap, fx, self.fetched.get(fx.id))
+        return self._fastest(snap, merge(snap, fx, self.fetched.get(fx.id)), now)
+
+    def _fastest(self, ol: MatchSnapshot, merged: MatchSnapshot, now: datetime) -> MatchSnapshot:
+        """Die schnellere Quelle gewinnt: Kennt OpenLigaDB schon ein Tor mehr, wird es sofort gemeldet.
+        API-Football hat dann OL_LEAD_GRACE Zeit, nachzuziehen (Schütze/Vorlage kommen per Edit).
+        Zieht sie nicht nach, war's ein Eingabefehler bei OpenLigaDB → API-Football gilt (Korrektur-Post)."""
+        mid = ol.match_id
+        oh, oa = ol.score
+        ah, aa = merged.score
+        if (not ol.has_score_data or merged.finished or (oh, oa) == (ah, aa) or oh < ah or oa < aa):
+            self._ol_lead.pop(mid, None)
+            return merged
+        first = self._ol_lead.get(mid)
+        if first is None or first[0] != (oh, oa):
+            first = self._ol_lead[mid] = ((oh, oa), now)
+            logger.info("OpenLigaDB schneller bei Spiel %s: %d:%d (API-Football %d:%d)", mid, oh, oa, ah, aa)
+        if now - first[1] > OL_LEAD_GRACE:
+            return merged
+        extra = [g for g in ol.goals if g.total > ah + aa and g.home >= ah and g.away >= aa]
+        return dataclasses.replace(merged, score=(oh, oa), goals=merged.goals + extra)
 
     def stat_history(self, match_id: int) -> list[StatPoint]:
         fid = self.fixture_id(match_id)

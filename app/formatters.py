@@ -131,7 +131,7 @@ async def embed_kickoff(snap: MatchSnapshot) -> tuple[discord.Embed, discord.Fil
     ko_local = fmt_local(snap.kickoff_utc, "%d.%m.%Y %H:%M")
     line = sprueche.pick("anpfiff", seed=f"ko{snap.match_id}", **_vals(snap))
     e = _base(
-        "🟢 Anpfiff!",
+        f"🟢 Anpfiff: {snap.home.name} – {snap.away.name}",  # Titel = Text der Push-Benachrichtigung
         COLOR_KICKOFF,
         f"*{line}*\n## {snap.home.name} – {snap.away.name}",
         snap.kickoff_utc,
@@ -159,10 +159,14 @@ def embed_goal(snap: MatchSnapshot, ev: GoalEvent, event_key: str = "", card: bo
     )
     title = f"⚽ TOOOR für {team.name}!" if team else "⚽ TOOOR!"
     assist = f"\n🅰️ Vorlage: **{ev.assist}**" if ev.assist else ""
-    if card:  # Spielstand, Torschütze, Minute und Liga stehen im Bild – Stand trotzdem im Titel (Push!)
-        return _base(f"{title}  {ev.home}:{ev.away}", team_color(team.name if team else None), f"*{line}*{assist}")
+    # Der Titel ist der Text der Push-Benachrichtigung → Stand, Schütze und Minute gehören hinein
+    who = f" – {ev.scorer} ({ev.minute_label})" if ev.scorer and ev.minute is not None else \
+        f" – {ev.scorer}" if ev.scorer else ""
+    head = f"{title}  {ev.home}:{ev.away}{who}"
+    if card:  # Spielstand, Torschütze, Minute und Liga stehen zusätzlich im Bild
+        return _base(head, team_color(team.name if team else None), f"*{line}*{assist}")
     desc = f"*{line}*\n## {snap.home.name}  {ev.home} : {ev.away}  {snap.away.name}"
-    e = _base(title, team_color(team.name if team else None), desc)
+    e = _base(head, team_color(team.name if team else None), desc)
     if ev.scorer:
         scorer = f"{ev.scorer}{ev.tags}"
     else:

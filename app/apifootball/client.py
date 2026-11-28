@@ -134,6 +134,10 @@ class ApiFootballClient:
         return await self.get("/fixtures", league=league, season=season, **{"from": start.isoformat(),
                                                                             "to": end.isoformat()})
 
+    async def fixtures_of(self, league: int, season: int, round_name: str | None = None) -> list[dict]:
+        """Spielplan einer Liga/Saison (optional eine Runde, z.B. 'Regular Season - 12') – ohne Details."""
+        return await self.get("/fixtures", league=league, season=season, round=round_name)
+
     async def injuries(self, fixture_id: int) -> list[dict]:
         return await self.get("/injuries", fixture=fixture_id)
 

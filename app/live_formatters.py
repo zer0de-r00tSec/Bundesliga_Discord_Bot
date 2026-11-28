@@ -1,8 +1,8 @@
 """Embeds und Push-Zeilen für die Live-Daten (Karten, Wechsel, VAR, Aufstellung, Statistik, Vorbericht).
 
-Push-Zeile (`content`): Discord zeigt in der Handy-Benachrichtigung nur den Nachrichtentext, nicht das
-Embed und nicht das Bild. Deshalb steht über jedem wichtigen Post eine kurze Zeile wie
-"⚽ TOR für Bayern! Bayern 2:1 Dortmund · Kane (67')".
+Push-Benachrichtigungen zeigen bei reinen Embed-Posts den Titel → die Titel enthalten das Wichtigste.
+Die push_*-Texte werden als DM-Text für Abos genutzt und – nur mit PUSH_CONTENT=true – als
+zusätzliche Textzeile über den Posts.
 """
 from __future__ import annotations
 
@@ -66,7 +66,8 @@ def push_fulltime(snap: MatchSnapshot) -> str:
 
 
 def push_item(snap: MatchSnapshot, item: Item) -> str:
-    return f"{item.title} ({item.minute}) · {scoreline(snap)}"
+    title = item.title if f"({item.minute})" in item.title else f"{item.title} ({item.minute})"
+    return f"{title} · {scoreline(snap)}"
 
 
 # ── Ereignis-Embeds ──────────────────────────────────────────────────────────

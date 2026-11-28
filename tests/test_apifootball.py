@@ -332,3 +332,42 @@ def test_service_preview(svc):
     s.store(parse_fixture(demo_raw(fixture_id=990001, kickoff=KO, status="NS", elapsed=None)), KO)
     pv = asyncio.run(s.preview(70001))
     assert pv.injuries == {"away": [("N. Süle", "Knee Injury")]} and len(pv.h2h) == 1
+
+
+def test_openligadb_faster_goal_wins_then_api_takes_over(svc):
+    s, c = svc
+    s.map[70001] = (990001, False)
+    t0 = KO + timedelta(minutes=40)
+    s.store(parse_fixture(demo_raw(fixture_id=990001, kickoff=KO, status="1H", elapsed=20)), t0)  # API: 1:0
+    ol = _ol_snap(goals=[goal(1, 1, 0, 12, "Kane"), goal(2, 1, 1, 38, "Guirassy")], results=[result(1, 1, 1)])
+    m = s.enrich(ol, t0)
+    assert m.score == (1, 1) and [g.score_key for g in m.goals] == ["1-0", "1-1"]
+    assert m.goals[0].assist == "J. Musiala" and m.goals[1].scorer == "Guirassy"   # API-Tor + OLDB-Tor
+    # API zieht nach → API-Daten (mit Vorlage)
+    s.store(parse_fixture(demo_raw(fixture_id=990001, kickoff=KO, status="1H", elapsed=39)), t0 + timedelta(minutes=1))
+    m = s.enrich(ol, t0 + timedelta(minutes=1))
+    assert m.score == (1, 1) and m.goals[1].assist == "K. Adeyemi"
+    # OLDB-Fehler: API bleibt 4 Min. lang bei 1:1 → API gilt
+    bad = _ol_snap(goals=[goal(1, 1, 0, 12, "Kane"), goal(2, 1, 1, 38, "G"), goal(3, 2, 1, 40, "X")],
+                   results=[result(1, 2, 1)])
+    t1 = t0 + timedelta(minutes=2)
+    s.store(parse_fixture(demo_raw(fixture_id=990001, kickoff=KO, status="1H", elapsed=41)), t1)
+    assert s.enrich(bad, t1).score == (2, 1)
+    s.store(parse_fixture(demo_raw(fixture_id=990001, kickoff=KO, status="HT", elapsed=45)), t1 + timedelta(minutes=5))
+    assert s.enrich(bad, t1 + timedelta(minutes=5)).score == (1, 1)
+
+
+def test_replay_slices_real_match():
+    from app.apifootball.replay import slice_fixture, stages_for
+    raw = demo_raw(kickoff=KO, status="FT")
+    st = stages_for(raw)
+    assert st[0] == ("NS", None) and ("HT", 45) in st and st[-1] == ("FT", 90) and ("2H", 71) in st
+    ns = parse_fixture(slice_fixture(raw, "NS", None))
+    assert not ns.started and ns.events == [] and ns.has_lineups() and not ns.stats
+    m40 = parse_fixture(slice_fixture(raw, "1H", 40))
+    assert m40.goals == (1, 1) and m40.live and m40.stat("home", "Total Shots") == round(17 * 40 / 90)
+    ht = parse_fixture(slice_fixture(raw, "HT", 45))
+    assert ht.goals == (1, 1) and any(e.extra == 2 for e in ht.events)       # 45+2 gehört zur 1. Hälfte
+    m70 = parse_fixture(slice_fixture(raw, "2H", 70))
+    assert m70.goals == (2, 1) and not m70.ratings
+    assert parse_fixture(slice_fixture(raw, "FT", 90)).goals == (3, 1)

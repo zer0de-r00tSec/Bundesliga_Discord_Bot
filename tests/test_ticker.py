@@ -186,7 +186,7 @@ def test_full_matchday(env):
 
     # Anpfiff: 2x Anpfiff + Konferenz, Poll-Intervall
     delay = run(t, store, KO + timedelta(minutes=1))
-    assert pub.titles()[1:] == ["🟢 Anpfiff!", "🟢 Anpfiff!", "📡 Live-Konferenz · 14.11.2026"]
+    assert [x.split(":")[0] for x in pub.titles()[1:]] == ["🟢 Anpfiff", "🟢 Anpfiff", "📡 Live-Konferenz · 14.11.2026"]
     assert delay == settings.poll_interval_live_seconds
     n = len(pub.sent)
 
@@ -279,7 +279,7 @@ def test_discord_failure_is_retried(env):
     assert "ko:70020" not in store.posted
     pub.fail = False
     run(t, store, KO + timedelta(minutes=3))
-    assert "ko:70020" in store.posted and "🟢 Anpfiff!" in pub.titles()
+    assert "ko:70020" in store.posted and any(x.startswith("🟢 Anpfiff") for x in pub.titles())
 
 
 def test_long_match_still_tracked_after_115_minutes(env):
@@ -304,7 +304,7 @@ def test_halftime_not_posted_right_after_kickoff(env):
     t = env.make()
     run(t, store, KO + timedelta(minutes=1))
     run(t, store, KO + timedelta(minutes=3))
-    assert "🟢 Anpfiff!" in pub.titles()
+    assert any(x.startswith("🟢 Anpfiff") for x in pub.titles())
     assert "⏸ Halbzeit" not in pub.titles() and "ht:70040" not in store.posted
 
     # Tor in der 1. Hälfte: HZ-Ergebnis wird live mitgezogen

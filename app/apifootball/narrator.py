@@ -91,7 +91,7 @@ def event_items(fx: AfFixture, home: str, away: str, seed: int) -> list[Item]:
             c = (e.comments or "").strip()
             why = f" ({COMMENT_DE.get(c.lower(), c)})" if c and "shootout" not in c.lower() else ""
             items.append(Item(key, e.kind, e.side, e.minute_label,
-                              f"{CARD_ICON[e.kind]} {CARD_TITLE[e.kind]} – {e.player or team}",
+                              f"{CARD_ICON[e.kind]} {CARD_TITLE[e.kind]} – {e.player or team} ({e.minute_label})",
                               f"**{e.player or '?'}** ({team}){why}\n*{sprueche.pick(kat, seed=sd, **vals)}*",
                               player=e.player))
         elif e.kind == "sub":
@@ -102,11 +102,12 @@ def event_items(fx: AfFixture, home: str, away: str, seed: int) -> list[Item]:
         elif e.kind == "var":
             d = (e.detail or "Überprüfung").strip()
             de = VAR_DE.get(d.lower(), d)
-            items.append(Item(key, "var", e.side, e.minute_label, f"📺 VAR: {de}",
+            items.append(Item(key, "var", e.side, e.minute_label, f"📺 VAR: {de} ({e.minute_label})",
                               f"{team}{' · ' + e.player if e.player else ''}\n"
                               f"*{sprueche.pick('var', seed=sd, **vals)}*", player=e.player))
         elif e.kind == "penalty_miss":
-            items.append(Item(key, "penalty_miss", e.side, e.minute_label, f"❌ Elfmeter verschossen – {team}",
+            items.append(Item(key, "penalty_miss", e.side, e.minute_label,
+                              f"❌ Elfmeter verschossen – {team} ({e.minute_label})",
                               f"**{e.player or '?'}** scheitert vom Punkt!\n"
                               f"*{sprueche.pick('elfmeter_verschossen', seed=sd, **vals)}*", player=e.player))
     return items

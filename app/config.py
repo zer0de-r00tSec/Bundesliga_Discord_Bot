@@ -81,7 +81,7 @@ class Settings(BaseSettings):
     api_football_base_url: str = "https://v3.football.api-sports.io"
     # OpenLigaDB-Kürzel → API-Football-Liga-ID (prüfen mit /af_check)
     api_football_leagues: str = "bl1:78,bl2:79,dfb:81,ffb1:82"
-    api_football_poll_seconds: int = 15        # Live-Abfrage (alle laufenden Spiele in 1 Anfrage)
+    api_football_poll_seconds: int = 10        # Live-Abfrage (alle laufenden Spiele in 1 Anfrage)
     api_football_daily_budget: int = 7000      # harte Obergrenze pro Tag (Pro-Plan: 7.500)
     api_football_lineup_minutes: int = 75      # so lange vor Anpfiff wird auf Aufstellungen gewartet
     api_football_preview_hours: int = 3        # Vorbericht (Ausfälle, direkter Vergleich) im Spiel-Channel
@@ -92,8 +92,9 @@ class Settings(BaseSettings):
     # Was in die Spiel-Channels geht (ein Spiel → alles)
     ticker_match_events: str = ("lineup,preview,yellow,red,yellow_red,sub,var,penalty_miss,"
                                 "pulse,pressure,final10,stats")
-    # Zusätzliche Textzeile über jedem Post → Push-Benachrichtigungen zeigen Spielstand, Schütze, Minute
-    push_content: bool = True
+    # Zusätzliche Textzeile über jedem Post (Standard aus: die Push-Nachricht zeigt den Embed-Titel,
+    # und der enthält schon Spielstand, Schütze und Minute)
+    push_content: bool = False
 
     # ── Vereins-Abos (DM) ────────────────────────────────────────────────────
     subscriptions_enabled: bool = True
