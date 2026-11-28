@@ -77,7 +77,10 @@ alle 40 s abgefragt.
    `API_FOOTBALL_POLL_SECONDS=120`, `API_FOOTBALL_DAILY_BUDGET=95`.
    Rohdaten ansehen/weitergeben: `python -m tools.af_dump --liga bl1 --saison 2024 --spieltag 12`
    speichert den Spieltag als JSON unter `data/`.
-4. **Liga-IDs prüfen:** `/af_check` listet alle deutschen Wettbewerbe bei API-Football. Stimmt eine ID nicht,
+4. **Liga-IDs und Abdeckung prüfen:** `/af_check` zeigt je Liga, was API-Football liefert
+   (✅/❌ Events, Aufstellung, Statistik, Noten, Ausfälle). Wettbewerbe ohne Livescore bleiben laut Doku
+   während des Spiels auf „nicht angepfiffen“. Dann nutzt der Bot nach 12 Minuten automatisch nur
+   OpenLigaDB. `/af_check` listet außerdem alle deutschen Wettbewerbe bei API-Football. Stimmt eine ID nicht,
    `API_FOOTBALL_LEAGUES` anpassen. Die Frauen-Bundesliga und frühe Pokalrunden haben weniger Daten,
    fehlende Teile werden einfach weggelassen.
 5. Nach der Pause: Pro-Plan buchen, Key in die Live-`.env`, `sudo systemctl restart football_bot`, `/status`.

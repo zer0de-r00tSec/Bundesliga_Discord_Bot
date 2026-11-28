@@ -30,7 +30,8 @@ LINEUP_EVERY = timedelta(minutes=5)
 MAP_RETRY = timedelta(minutes=20)
 FINAL_REFETCH = timedelta(minutes=3)
 FRESH_MIN = timedelta(seconds=90)
-OL_LEAD_GRACE = timedelta(minutes=4)   # so lange darf OpenLigaDB "vorne" sein, bevor API-Football gilt
+OL_LEAD_GRACE = timedelta(minutes=4)
+NO_LIVESCORE_AFTER = timedelta(minutes=12)   # Anstoß so lange vorbei, API noch "NS" → kein Livescore   # so lange darf OpenLigaDB "vorne" sein, bevor API-Football gilt
 
 
 @dataclass
@@ -237,6 +238,10 @@ class AfService:
         if fx is None:
             return snap
         if not prefer_af(snap, fx, self.is_fresh(snap.match_id, now)):
+            return snap
+        # Laut Doku haben nicht alle Wettbewerbe Livescore – die bleiben dann auf "NS".
+        # Ist der Anstoß schon NO_LIVESCORE_AFTER vorbei, nur OpenLigaDB nutzen statt ewig zu warten.
+        if not fx.started and snap.kickoff_utc and now - snap.kickoff_utc > NO_LIVESCORE_AFTER:
             return snap
         return self._fastest(snap, merge(snap, fx, self.fetched.get(fx.id)), now)
 

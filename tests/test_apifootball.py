@@ -371,3 +371,23 @@ def test_replay_slices_real_match():
     m70 = parse_fixture(slice_fixture(raw, "2H", 70))
     assert m70.goals == (2, 1) and not m70.ratings
     assert parse_fixture(slice_fixture(raw, "FT", 90)).goals == (3, 1)
+
+
+def test_doc_card_values_and_no_livescore_competitions(svc):
+    raw = demo_raw(kickoff=KO)
+    reds = [e for e in raw["events"] if e["type"] == "Card" and e["detail"] == "Red card"]
+    assert reds  # Demo nutzt die Werte aus der Doku
+    fx = parse_fixture(raw)
+    assert [e.kind for e in fx.events if e.player == "E. Can"] == ["yellow", "yellow_red"]
+    raw["events"].append({"time": {"elapsed": 80, "extra": None}, "team": raw["teams"]["home"],
+                          "player": {"name": "M. Olise"}, "assist": {"name": None}, "type": "Card",
+                          "detail": "Red card", "comments": None})
+    olise = [e.kind for e in parse_fixture(raw).events if e.player == "M. Olise" and e.elapsed == 80]
+    assert olise == ["red"]   # ohne vorherige Gelbe = glatt Rot
+
+    s, c = svc
+    s.map[70001] = (990001, False)
+    s.store(parse_fixture(demo_raw(fixture_id=990001, kickoff=KO, status="NS", elapsed=None)), KO + timedelta(minutes=5))
+    assert s.enrich(_ol_snap(), KO + timedelta(minutes=5)).live.status == "NS"     # Anstoß verzögert?
+    s.store(parse_fixture(demo_raw(fixture_id=990001, kickoff=KO, status="NS", elapsed=None)), KO + timedelta(minutes=20))
+    assert s.enrich(_ol_snap(), KO + timedelta(minutes=20)).live is None           # kein Livescore → OpenLigaDB

@@ -7,8 +7,12 @@ Ein Eintrag aus `GET /fixtures?ids=…` (gekürzt):
   goals{home, away}
   score{halftime, fulltime, extratime, penalty}{home, away}
   events[{time{elapsed, extra}, team{id}, player{name}, assist{name}, type, detail, comments}]
-     type: "Goal" (Normal Goal | Own Goal | Penalty | Missed Penalty), "Card" (Yellow Card | Red Card |
-           Second Yellow card), "subst" (Substitution n), "Var" (Goal cancelled | Penalty confirmed …)
+     type: "Goal" (Normal Goal | Own Goal | Penalty | Missed Penalty), "Card" (Yellow Card | Red card;
+           Gelb-Rot = Rot nach Gelb), "subst" (Substitution n: player = raus, assist = rein),
+           "Var" (Goal cancelled | Penalty confirmed)
+  lineups: grid "Reihe:Spalte", Reihe 1 = Torwart, Spalte von links nach rechts (aus Sicht des Teams);
+           Aktualisierung laut Doku alle 15 Minuten, bei manchen Wettbewerben erst nach dem Spiel
+  Wettbewerbe ohne Livescore bleiben während des Spiels auf "NS" (Ergebnis kommt später).
   lineups[{team{id}, formation, coach{name}, startXI[{player{name, number, pos, grid}}], substitutes[…]}]
   statistics[{team{id}, statistics[{type, value}]}]
   players[{team{id}, players[{player{name}, statistics[{games{rating, minutes}}]}]}]
@@ -263,6 +267,15 @@ def parse_fixture(raw: dict) -> AfFixture | None:
             shootout=shootout,
         ))
     f.events.sort(key=lambda ev: ev.sort_key)  # stabil: API-Reihenfolge bleibt bei gleicher Minute
+    # Laut Doku gibt es nur "Yellow Card" und "Red card" – Gelb-Rot ist eine Rote Karte für einen
+    # Spieler, der vorher schon Gelb gesehen hat
+    booked: set[tuple] = set()
+    for ev in f.events:
+        who = (ev.side, (ev.player or "").strip().lower())
+        if ev.kind == "yellow" and who[1]:
+            booked.add(who)
+        elif ev.kind == "red" and who in booked:
+            ev.kind = "yellow_red"
     for lu in raw.get("lineups") or []:
         side = f.side_of(_int((lu.get("team") or {}).get("id")))
         if side:

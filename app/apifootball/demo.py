@@ -71,7 +71,7 @@ def demo_raw(fixture_id: int = 990001, kickoff: datetime | None = None, home=(15
         _ev(61, ta, "F. Nmecha", "subst", "Substitution 1", assist="J. Brandt"),
         _ev(61, ta, "M. Beier", "subst", "Substitution 2", assist="C. Chukwuemeka"),
         _ev(66, th, "L. Díaz", "subst", "Substitution 1", assist="S. Gnabry"),
-        _ev(71, ta, "E. Can", "Card", "Second Yellow card", comments="Foul"),
+        _ev(71, ta, "E. Can", "Card", "Red card", comments="Foul"),  # Gelb-Rot = Rot nach Gelb
         _ev(77, ta, "S. Guirassy", "Goal", "Missed Penalty"),
         _ev(90, th, "J. Musiala", "Goal", "Penalty", extra=3),
     ]

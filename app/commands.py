@@ -494,15 +494,24 @@ class TickerCog(commands.Cog):
             leagues = []
             lines.append(f"⚠️ Ligenliste nicht ladbar: {ex}")
         configured = settings.af_league_ids
-        by_id = {}
+        by_id, cov = {}, {}
         for row in leagues:
             lg = row.get("league") or {}
             if lg.get("id"):
                 by_id[lg["id"]] = f"{lg.get('name')} ({lg.get('type')})"
+                seasons = row.get("seasons") or []
+                c = (seasons[-1] if seasons else {}).get("coverage") or {}
+                fx = c.get("fixtures") or {}
+                flags = [("Events", fx.get("events")), ("Aufstellung", fx.get("lineups")),
+                         ("Statistik", fx.get("statistics_fixtures")), ("Noten", fx.get("statistics_players")),
+                         ("Ausfälle", c.get("injuries"))]
+                cov[lg["id"]] = " ".join(f"{'✅' if v else '❌'}{n}" for n, v in flags)
         lines.append("\n**Eingestellt** (`API_FOOTBALL_LEAGUES`):")
         for code, lid in configured.items():
             name = by_id.get(lid)
             lines.append(f"{'✅' if name else '❓'} `{code}` → {lid} {name or '– nicht in der Liste für Deutschland/Saison'}")
+            if lid in cov:
+                lines.append(f"　　{cov[lid]}")
         missing = [lg for lg in settings.league_list if lg not in configured]
         if missing:
             lines.append(f"ℹ️ Ohne API-Football (nur OpenLigaDB): {', '.join(missing)}")

@@ -2,7 +2,7 @@
 Listen-Embeds ORM-Matches aus der DB."""
 from __future__ import annotations
 
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 
 import discord
 
@@ -296,7 +296,8 @@ def _live_status(snap: MatchSnapshot, now: datetime) -> tuple[str, str]:
         if live.status in ("HT", "BT"):
             return "⏸", "HZ" if live.status == "HT" else "Pause"
         return "🔴", live.clock
-    if live is not None and not live.started and snap.kickoff_utc and now >= snap.kickoff_utc:
+    if (live is not None and not live.started and snap.kickoff_utc
+            and snap.kickoff_utc <= now <= snap.kickoff_utc + timedelta(minutes=12)):
         return "⏳", "gleich"  # Anpfiff verzögert sich
     if not snap.kickoff_utc or now < snap.kickoff_utc:
         return "⏳", fmt_local(snap.kickoff_utc, "%H:%M")

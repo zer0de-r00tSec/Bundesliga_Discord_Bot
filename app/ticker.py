@@ -340,7 +340,7 @@ class Ticker:
         live = snap.live
         # API-Football sagt "noch nicht angepfiffen" → Anpfiff-Post abwarten (Anstoß verzögert sich)
         if (live is not None and not live.started and not snap.finished and ko_key not in posted
-                and now - snap.kickoff_utc < timedelta(minutes=45)):
+                and now - snap.kickoff_utc < timedelta(minutes=15)):
             return
         # Bot hat ein Spiel erst nach Abpfiff gesehen → nicht nachträglich alles spammen
         catch_up = snap.finished and ko_key not in posted
