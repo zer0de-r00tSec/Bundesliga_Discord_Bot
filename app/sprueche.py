@@ -53,6 +53,8 @@ DEFAULTS: dict[str, list[str]] = {
     "aufstellung": ["Die Aufstellungen sind da!"],
     "vorbericht": ["Gleich geht's los – der Vorbericht."],
     "abo_willkommen": ["{team} ist abonniert! 📬"],
+    "booster": ["Danke für den Boost, {name}!"],
+    "boost_level": ["Level {n} erreicht – danke an alle Booster!"],
 }
 
 _cache: dict[str, list[str]] = {}

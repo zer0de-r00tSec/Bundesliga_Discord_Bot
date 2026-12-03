@@ -7,6 +7,7 @@ import logging
 import discord
 from discord.ext import commands
 
+from app import boost
 from app.apifootball.client import ApiFootballClient
 from app.apifootball.service import AfService
 from app.channels import ChannelManager
@@ -26,7 +27,8 @@ class StadionBot(commands.Bot):
         # Members-Intent nur, wenn Willkommensnachrichten aktiv sind. Er muss im
         # Developer-Portal (Bot → Privileged Gateway Intents → Server Members) an sein,
         # sonst verweigert Discord den Login.
-        intents.members = bool(settings.discord_welcome_channel_id or settings.discord_auto_role_id)
+        intents.members = bool(settings.discord_welcome_channel_id or settings.discord_auto_role_id
+                               or settings.boost_thanks)
         super().__init__(command_prefix=commands.when_mentioned, intents=intents, help_command=None)
         self.ol_client = client
         pub = Publisher(self)
@@ -100,6 +102,14 @@ class StadionBot(commands.Bot):
         # Server mit Regel-Bestätigung: Rolle erst, wenn die Regeln akzeptiert sind
         if before.pending and not after.pending:
             await self._give_auto_role(after)
+        await boost.on_member_update(self, before, after)
+
+    async def on_message(self, message: discord.Message) -> None:
+        await boost.on_message(self, message)  # Discords "hat den Server geboostet"-Systemnachricht
+        await self.process_commands(message)
+
+    async def on_guild_update(self, before: discord.Guild, after: discord.Guild) -> None:
+        await boost.on_guild_update(self, before, after)
 
     async def on_member_join(self, member: discord.Member) -> None:
         if not member.pending:

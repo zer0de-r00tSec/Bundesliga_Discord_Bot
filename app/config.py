@@ -29,6 +29,12 @@ class Settings(BaseSettings):
     # Rolle, die neue Mitglieder automatisch bekommen (0 = aus). Braucht "Rollen verwalten"
     # und im Developer-Portal "Server Members Intent".
     discord_auto_role_id: int = 0
+    # Danke für Server-Boosts (braucht ebenfalls "Server Members Intent")
+    boost_thanks: bool = True
+    # Channel für Boost-Dank und Level-Jubel (0 = Willkommens-Channel, sonst Discords System-Channel)
+    discord_boost_channel_id: int = 0
+    # So heißen Booster im Dank – passend zum umbenannten Rang "Server Booster"
+    boost_title: str = "Trikotsponsor"
 
     # ── MariaDB ──────────────────────────────────────────────────────────────
     mariadb_host: str = "127.0.0.1"

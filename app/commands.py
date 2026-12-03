@@ -116,7 +116,7 @@ class TickerCog(commands.Cog):
             e.add_field(name="🔧 Admin", value=(
                 "`/status` `/sync` `/reload` `/kanaele` `/af_check` `/abo_center`\n"
                 "`/test_spiel` (ganzes Spiel in alle Channels) · `/test_live` (alle Live-Posts mit Beispieldaten)"
-                " · `/test_aufraeumen` · `/leeren`\n"
+                " · `/test_boost` · `/test_aufraeumen` · `/leeren`\n"
                 "`/test_anpfiff` `/test_tor` `/test_halbzeit` `/test_abpfiff`\n"
                 "`/test_opener` `/test_konferenz` `/test_tabelle`"
             ), inline=False)
@@ -739,6 +739,35 @@ class TickerCog(commands.Cog):
             f"🧪 **{base.home.name} – {base.away.name}** · {label}\n"
             + "\n".join(report) + "\n\nWas wohin geht: `TICKER_CONFERENCE_EVENTS` / `TICKER_MATCH_EVENTS`.\n"
             "Alles wieder weg: `/test_aufraeumen`", ephemeral=True)
+
+    @app_commands.command(name="test_boost", description="Test: Boost-Dank und Level-Jubel mit dir als Booster (Admin)")
+    @app_commands.describe(level="Welches Level-Up gezeigt werden soll")
+    @admin_only()
+    async def cmd_test_boost(self, interaction: discord.Interaction, level: app_commands.Range[int, 1, 3] = 2):
+        from app import boost
+
+        await interaction.response.defer(ephemeral=True, thinking=True)
+        member = interaction.user if isinstance(interaction.user, discord.Member) else None
+        if member is None:
+            await interaction.followup.send("Nur im Server nutzbar.", ephemeral=True)
+            return
+        ch = boost._channel(self.bot, member.guild)
+        if ch is None:
+            await interaction.followup.send("Kein Channel: `DISCORD_BOOST_CHANNEL_ID` oder Willkommens-Channel "
+                                            "setzen, oder in Discord einen System-Channel festlegen.", ephemeral=True)
+            return
+        sent = []
+        for embed in (boost.thanks_embed(member), boost.level_embed(member.guild, level)):
+            embed.set_author(name="🧪 TEST")
+            try:
+                msg = await ch.send(embed=embed, allowed_mentions=discord.AllowedMentions(users=False))
+                self.bot.test_posts.append((ch.id, msg.id))
+                sent.append(msg)
+            except discord.HTTPException as ex:
+                await interaction.followup.send(f"❌ Posten in <#{ch.id}> fehlgeschlagen: {ex}", ephemeral=True)
+                return
+        await interaction.followup.send(f"✅ Boost-Dank und Level-{level}-Jubel in <#{ch.id}> gepostet. "
+                                        f"Weg damit: `/test_aufraeumen`", ephemeral=True)
 
     @app_commands.command(name="test_aufraeumen", description="Alle Test-Nachrichten und Test-Channels löschen (Admin)")
     @admin_only()

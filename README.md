@@ -61,6 +61,16 @@ alle 40 s abgefragt.
   Bestätigung und sagt Bescheid, wenn sie nicht ankommt.
 - Jede Meldung geht genau einmal raus (auch nach Neustart), gedrosselt auf `DM_PER_SECOND`.
 
+### Danke für Server-Boosts
+
+Boostet jemand den Server, bedankt sich der Bot öffentlich („💸 Neuer Trikotsponsor!“, mit Fortschrittsbalken
+bis Level 3). Steigt der Server ein Boost-Level auf, gibt es einen Jubel-Post mit den neuen Vorteilen.
+- Discord legt die Booster-Rolle selbst an („Server Booster“): in den Rollen umbenennen (z.B. *Trikotsponsor*),
+  einfärben, **über „Stammspieler“** ziehen und „getrennt anzeigen“ anhaken.
+- `.env`: `BOOST_THANKS`, `DISCORD_BOOST_CHANNEL_ID` (0 = Willkommens-Channel bzw. System-Channel),
+  `BOOST_TITLE` (so heißen Booster im Dank, passend zum Rollennamen).
+- Vorschau: `/test_boost` (Admin).
+
 ### Einrichtung & Test in der Winterpause
 
 1. Branch auf den **Test-Server** holen: eigener Bot-Token, eigene `DISCORD_GUILD_ID`, eigene Datenbank

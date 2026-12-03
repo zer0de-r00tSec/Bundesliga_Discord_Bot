@@ -1375,6 +1375,37 @@ abo_willkommen:
   - "Jetzt verpasst du nichts mehr von {team}."
   - "Perfekt! {team} landet ab sofort bei dir."
 
+# ── Server-Boost ({name} = Booster, {team} = Titel aus BOOST_TITLE, z.B. Trikotsponsor) ──
+booster:
+  - "{name} steigt als {team} ein – die Kurve sagt Danke!"
+  - "Neuer Vertrag unterschrieben: {name} ist jetzt {team}! ✍️"
+  - "Die Bandenwerbung leuchtet heller – dank {name}!"
+  - "{name} legt was in den Vereinskassen-Topf. Ehrenrunde!"
+  - "Transfer-Hammer! {name} wird {team} von Stadion-Echo."
+  - "Applaus von allen Rängen für {name}! 👏"
+  - "{name} sponsert – der Platzwart kann endlich neuen Rasen kaufen."
+  - "Das Präsidium freut sich: {name} ist neuer {team}!"
+  - "Schal hoch für {name}! Danke für den Boost."
+  - "{name} boostet – und das ganze Stadion steht auf!"
+  - "Mit {name} als {team} spielen wir eine Liga höher. 🚀"
+  - "Die Stadionzeitung titelt: {name} ist neuer {team}!"
+  - "{name} sorgt für Flutlicht am Abend. Danke!"
+  - "Ab sofort steht {name} auf der Sponsorenwand. 🏟️"
+  - "Der Vorstand hat geklatscht: {name} boostet uns!"
+  - "{name} geht in Vorleistung – so gewinnt man Meisterschaften."
+  - "Großer Bahnhof für {name}, unseren neuen {team}!"
+  - "{name} macht den Unterschied – wie ein Joker in der 89. Minute."
+  - "Danke, {name}! Die Fankurve stimmt einen Gesang an. 🎶"
+  - "Neuer Name auf dem Trikot: {name}!"
+
+boost_level:
+  - "Was für ein Aufstieg! Level {n} ist geschafft – danke an alle Booster!"
+  - "Level {n}! Die Kurve feiert, der Vorstand öffnet den Sekt. 🍾"
+  - "Aufstieg perfekt: Level {n}! Ohne euch Booster wäre das nicht gegangen."
+  - "Level {n} – der Verein spielt jetzt in einer neuen Liga!"
+  - "Meisterschale für die Community: Level {n} erreicht! 🏆"
+  - "Pokal-Feeling: Level {n} ist unser! Danke an alle Booster."
+
 # ── Willkommen (neue Mitglieder) ──────────────────────────────────────────────
 willkommen:
   - "**{name}** betritt die Kurve – willkommen!"
