@@ -52,7 +52,7 @@ def test_post_goal_builds_card_embed(monkeypatch):
     monkeypatch.setattr(fmt.settings, "score_cards", True)
     s = _snap([goal(1, 1, 0, 12, "Kane")], [result(2, 1, 0)])
     e, f = asyncio.run(fmt.post_goal(s, s.goals[0], "k"))
-    assert f is not None and e.image == f"attachment://{f.filename}" and e.title.endswith("1:0 – Kane (12')")
+    assert f is not None and e.image.url == f"attachment://{f.filename}" and e.title.endswith("1:0 – Kane (12')")
     monkeypatch.setattr(fmt.settings, "score_cards", False)
     e, f = asyncio.run(fmt.post_goal(s, s.goals[0], "k"))
     assert f is None and e.fields
