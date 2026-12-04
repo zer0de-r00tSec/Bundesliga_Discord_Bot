@@ -366,7 +366,7 @@ def test_score_cards_attach_image_and_keep_spruch(env, monkeypatch):
     assert len(goal_posts) == 1
     e, f = goal_posts[0]
     assert e.title.endswith("0:1") and e.description.startswith("*") and not e.fields
-    assert f is not None and e.image == f"attachment://{f.filename}"
+    assert f is not None and e.image.url == f"attachment://{f.filename}"
 
     # Schütze nachgetragen → Edit bringt neues Bild mit
     a["goals"] = [goal(1, 0, 1, 30, "Guirassy")]

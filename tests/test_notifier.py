@@ -52,7 +52,7 @@ def test_levels_and_dedupe(monkeypatch):
     assert asyncio.run(n2.publish("goal:70001:1-0", snap, "goal", "⚽", build)) == 0  # nach Neustart (DB)
     assert "dm:goal:70001:1-0" in repo.posted and n.queue.qsize() == 3
     uid, content, embed = n.queue.get_nowait()
-    assert content == "🟢" and embed.footer == nt.FOOTER
+    assert content == "🟢" and embed.footer.text == nt.FOOTER
 
 
 def test_image_is_dropped_for_dms_and_blocked_users_skipped(monkeypatch):
@@ -67,13 +67,13 @@ def test_image_is_dropped_for_dms_and_blocked_users_skipped(monkeypatch):
 
     assert asyncio.run(n.publish("goal:70002:1-0", snap, "goal", "⚽", build)) == 1
     _, _, embed = n.queue.get_nowait()
-    assert embed.image is None
+    assert embed.image.url is None
 
 
 def test_forbidden_dm_blocks_user(monkeypatch):
     class User:
         async def send(self, **kw):
-            raise discord.Forbidden("nope")
+            raise discord.Forbidden(types.SimpleNamespace(status=403, reason="Forbidden"), "nope")
 
     bot = types.SimpleNamespace(get_user=lambda uid: User())
     n = nt.Notifier(bot)
