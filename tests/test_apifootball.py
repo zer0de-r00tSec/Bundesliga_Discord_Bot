@@ -391,3 +391,31 @@ def test_doc_card_values_and_no_livescore_competitions(svc):
     assert s.enrich(_ol_snap(), KO + timedelta(minutes=5)).live.status == "NS"     # Anstoß verzögert?
     s.store(parse_fixture(demo_raw(fixture_id=990001, kickoff=KO, status="NS", elapsed=None)), KO + timedelta(minutes=20))
     assert s.enrich(_ol_snap(), KO + timedelta(minutes=20)).live is None           # kein Livescore → OpenLigaDB
+
+
+def test_fixtures_by_ids_free_plan_fallback():
+    """Free-Plan lehnt ?ids= ab → einzelne ?id=-Abfragen, danach gar nicht mehr ?ids= versuchen."""
+    import httpx
+    from app.apifootball.client import ApiFootballClient
+
+    calls = []
+
+    def handler(request):
+        params = dict(request.url.params)
+        calls.append(params)
+        if "ids" in params:
+            return httpx.Response(200, json={"errors": {"plan": "Free plans do not have access to the Ids parameter."},
+                                             "response": []})
+        return httpx.Response(200, json={"errors": [], "response": [{"fixture": {"id": int(params["id"])}}]})
+
+    c = ApiFootballClient("k", transport=httpx.MockTransport(handler))
+    assert asyncio.run(c.fixtures_by_ids([5])) == [{"fixture": {"id": 5}}]
+    assert calls == [{"id": "5"}]
+    calls.clear()
+    out = asyncio.run(c.fixtures_by_ids([1, 2]))
+    assert [r["fixture"]["id"] for r in out] == [1, 2]
+    assert calls == [{"ids": "1-2"}, {"id": "1"}, {"id": "2"}]
+    assert c.multi_ids_ok is False and c.last_error is None
+    calls.clear()
+    asyncio.run(c.fixtures_by_ids([3, 4]))
+    assert calls == [{"id": "3"}, {"id": "4"}]

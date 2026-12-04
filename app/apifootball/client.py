@@ -27,6 +27,12 @@ class BudgetExceeded(ApiFootballError):
     pass
 
 
+def _is_ids_plan_error(e: Exception) -> bool:
+    # z.B. "plan: Free plans do not have access to the Ids parameter."
+    msg = str(e).lower()
+    return "plan" in msg and "ids" in msg
+
+
 def _utc_day() -> date:
     return datetime.now(timezone.utc).date()
 
@@ -49,6 +55,7 @@ class ApiFootballClient:
         self.last_error: str | None = None
         self.last_ok: float | None = None
         self.blocked_until: float = 0.0         # nach "zu viele Anfragen" kurz Pause
+        self.multi_ids_ok: bool = True          # False, sobald der Plan ?ids= ablehnt (Free-Plan)
 
     async def close(self) -> None:
         await self._client.aclose()
@@ -126,8 +133,23 @@ class ApiFootballClient:
         """Komplette Spiele inkl. Events, Aufstellungen, Statistik, Spielerwerte (max. 20 je Anfrage)."""
         out: list[dict] = []
         ids = list(dict.fromkeys(ids))
+        if len(ids) == 1 or not self.multi_ids_ok:
+            # Free-Plan kennt kein ?ids= → je Spiel ?id= (liefert dieselben Details, kostet je 1 Anfrage)
+            for fid in ids:
+                out += await self.get("/fixtures", id=fid)
+            return out
         for i in range(0, len(ids), MAX_IDS):
-            out += await self.get("/fixtures", ids="-".join(str(x) for x in ids[i:i + MAX_IDS]))
+            chunk = ids[i:i + MAX_IDS]
+            try:
+                out += await self.get("/fixtures", ids="-".join(str(x) for x in chunk))
+            except ApiFootballError as e:
+                if not _is_ids_plan_error(e):
+                    raise
+                logger.warning("API-Football: Plan erlaubt kein ?ids= – frage Spiele ab jetzt einzeln ab")
+                self.multi_ids_ok = False
+                self.errors = max(0, self.errors - 1)
+                self.last_error = None
+                return out + await self.fixtures_by_ids(ids[i:])
         return out
 
     async def fixtures_between(self, league: int, season: int, start: date, end: date) -> list[dict]:
