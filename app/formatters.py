@@ -2,7 +2,7 @@
 Listen-Embeds ORM-Matches aus der DB."""
 from __future__ import annotations
 
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 
 import discord
 
@@ -131,7 +131,7 @@ async def embed_kickoff(snap: MatchSnapshot) -> tuple[discord.Embed, discord.Fil
     ko_local = fmt_local(snap.kickoff_utc, "%d.%m.%Y %H:%M")
     line = sprueche.pick("anpfiff", seed=f"ko{snap.match_id}", **_vals(snap))
     e = _base(
-        "🟢 Anpfiff!",
+        f"🟢 Anpfiff: {snap.home.name} – {snap.away.name}",  # Titel = Text der Push-Benachrichtigung
         COLOR_KICKOFF,
         f"*{line}*\n## {snap.home.name} – {snap.away.name}",
         snap.kickoff_utc,
@@ -158,15 +158,22 @@ def embed_goal(snap: MatchSnapshot, ev: GoalEvent, event_key: str = "", card: bo
                 stand=f"{ev.home}:{ev.away}"),
     )
     title = f"⚽ TOOOR für {team.name}!" if team else "⚽ TOOOR!"
-    if card:  # Spielstand, Torschütze, Minute und Liga stehen im Bild – Stand trotzdem im Titel (Push!)
-        return _base(f"{title}  {ev.home}:{ev.away}", team_color(team.name if team else None), f"*{line}*")
+    assist = f"\n🅰️ Vorlage: **{ev.assist}**" if ev.assist else ""
+    # Der Titel ist der Text der Push-Benachrichtigung → Stand, Schütze und Minute gehören hinein
+    who = f" – {ev.scorer} ({ev.minute_label})" if ev.scorer and ev.minute is not None else \
+        f" – {ev.scorer}" if ev.scorer else ""
+    head = f"{title}  {ev.home}:{ev.away}{who}"
+    if card:  # Spielstand, Torschütze, Minute und Liga stehen zusätzlich im Bild
+        return _base(head, team_color(team.name if team else None), f"*{line}*{assist}")
     desc = f"*{line}*\n## {snap.home.name}  {ev.home} : {ev.away}  {snap.away.name}"
-    e = _base(title, team_color(team.name if team else None), desc)
+    e = _base(head, team_color(team.name if team else None), desc)
     if ev.scorer:
         scorer = f"{ev.scorer}{ev.tags}"
     else:
         scorer = "*wird nachgetragen …*"
     e.add_field(name="🎯 Torschütze", value=scorer, inline=True)
+    if ev.assist:
+        e.add_field(name="🅰️ Vorlage", value=ev.assist, inline=True)
     e.add_field(name="⏱ Minute", value=ev.minute_label if ev.minute is not None else "–", inline=True)
     e.add_field(name="🏆 Wettbewerb", value=snap_label(snap), inline=True)
     return e
@@ -281,9 +288,17 @@ def embed_matchday_opener(matches: list, day: date | None = None) -> discord.Emb
 
 
 def _live_status(snap: MatchSnapshot, now: datetime) -> tuple[str, str]:
-    """(Icon, Status-Text) für Konferenz/Listen. OpenLigaDB hat keine Live-Uhr → geschätzt."""
+    """(Icon, Status-Text) für Konferenz/Listen. Mit API-Football echte Spieluhr, sonst geschätzt."""
     if snap.finished:
         return "✅", "Ende"
+    live = snap.live
+    if live is not None and live.started and live.clock:
+        if live.status in ("HT", "BT"):
+            return "⏸", "HZ" if live.status == "HT" else "Pause"
+        return "🔴", live.clock
+    if (live is not None and not live.started and snap.kickoff_utc
+            and snap.kickoff_utc <= now <= snap.kickoff_utc + timedelta(minutes=12)):
+        return "⏳", "gleich"  # Anpfiff verzögert sich
     if not snap.kickoff_utc or now < snap.kickoff_utc:
         return "⏳", fmt_local(snap.kickoff_utc, "%H:%M")
     elapsed = int((now - snap.kickoff_utc).total_seconds() // 60)
@@ -295,6 +310,18 @@ def _live_status(snap: MatchSnapshot, now: datetime) -> tuple[str, str]:
     if snap.league in CUP_LEAGUES and minute > 97 and snap.score[0] == snap.score[1]:
         return "🔴", "Verl." if minute <= 135 else "11m"
     return "🔴", f"~{min(minute, 90)}'" if minute <= 90 else "90+"
+
+
+def _red_marks(snap: MatchSnapshot) -> tuple[str, str]:
+    """🟥 hinter dem Team, das in Unterzahl spielt (nur mit API-Football-Daten)."""
+    fx = getattr(snap.live, "fixture", None) if snap.live else None
+    if fx is None:
+        return "", ""
+    reds = {"home": 0, "away": 0}
+    for ev in getattr(fx, "events", []):
+        if ev.kind in ("red", "yellow_red") and ev.side in reds and not ev.shootout:
+            reds[ev.side] += 1
+    return (" " + "🟥" * reds["home"] if reds["home"] else "", " " + "🟥" * reds["away"] if reds["away"] else "")
 
 
 def embed_conference(snaps: list[MatchSnapshot], day: date, now: datetime | None = None) -> discord.Embed:
@@ -312,7 +339,8 @@ def embed_conference(snaps: list[MatchSnapshot], day: date, now: datetime | None
             icon, status = _live_status(s, now)
             started = s.kickoff_utc and s.kickoff_utc <= now
             score = f"**{s.score[0]}:{s.score[1]}**{result_suffix(s)}" if started else "– : –"
-            line = f"{icon} `{status:>5}` {_nm(s.home, True)} {score} {_nm(s.away, True)}"
+            rh, ra = _red_marks(s)
+            line = f"{icon} `{status:>5}` {_nm(s.home, True)}{rh} {score} {_nm(s.away, True)}{ra}"
             if started and s.goals and not s.finished:
                 g = s.goals[-1]
                 line += f" · ⚽ {g.scorer or '?'} {g.minute_label if g.minute is not None else ''}".rstrip()

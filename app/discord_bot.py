@@ -7,7 +7,11 @@ import logging
 import discord
 from discord.ext import commands
 
+from app import boost
+from app.apifootball.client import ApiFootballClient
+from app.apifootball.service import AfService
 from app.channels import ChannelManager
+from app.notifier import Notifier
 from app import sprueche
 from app.config import settings
 from app.openligadb_client import OpenLigaDBClient
@@ -23,19 +27,33 @@ class StadionBot(commands.Bot):
         # Members-Intent nur, wenn Willkommensnachrichten aktiv sind. Er muss im
         # Developer-Portal (Bot → Privileged Gateway Intents → Server Members) an sein,
         # sonst verweigert Discord den Login.
-        intents.members = bool(settings.discord_welcome_channel_id or settings.discord_auto_role_id)
+        intents.members = bool(settings.discord_welcome_channel_id or settings.discord_auto_role_id
+                               or settings.boost_thanks)
         super().__init__(command_prefix=commands.when_mentioned, intents=intents, help_command=None)
         self.ol_client = client
         pub = Publisher(self)
         self.channels = ChannelManager(self, pub)
-        self.ticker = Ticker(client, self, pub, channels=self.channels)
+        self.af = AfService(ApiFootballClient(settings.api_football_key, settings.api_football_base_url,
+                                              settings.api_football_daily_budget)
+                            if settings.af_enabled else None)
+        self.notifier = Notifier(self) if settings.subscriptions_enabled else None
+        self.ticker = Ticker(client, self, pub, channels=self.channels, af=self.af, notifier=self.notifier)
         self._ticker_task: asyncio.Task | None = None
         self.test_posts: list[tuple[int, int]] = []  # (channel_id, message_id) aller Test-Nachrichten
 
     async def setup_hook(self) -> None:
+        from app.abo import setup as setup_abo
         from app.commands import setup as setup_commands
 
         await setup_commands(self)
+        if settings.subscriptions_enabled:
+            await setup_abo(self)
+        if self.af.enabled:
+            logger.info("API-Football aktiv (Ligen %s, Abfrage alle %ss, Tagesbudget %s).",
+                        ", ".join(f"{k}={v}" for k, v in settings.af_league_ids.items()),
+                        settings.api_football_poll_seconds, settings.api_football_daily_budget)
+        else:
+            logger.info("API-Football aus (API_FOOTBALL_KEY leer) – Daten nur von OpenLigaDB.")
         guild = discord.Object(id=settings.discord_guild_id)
         self.tree.copy_global_to(guild=guild)
         try:
@@ -84,6 +102,14 @@ class StadionBot(commands.Bot):
         # Server mit Regel-Bestätigung: Rolle erst, wenn die Regeln akzeptiert sind
         if before.pending and not after.pending:
             await self._give_auto_role(after)
+        await boost.on_member_update(self, before, after)
+
+    async def on_message(self, message: discord.Message) -> None:
+        await boost.on_message(self, message)  # Discords "hat den Server geboostet"-Systemnachricht
+        await self.process_commands(message)
+
+    async def on_guild_update(self, before: discord.Guild, after: discord.Guild) -> None:
+        await boost.on_guild_update(self, before, after)
 
     async def on_member_join(self, member: discord.Member) -> None:
         if not member.pending:
@@ -108,6 +134,10 @@ class StadionBot(commands.Bot):
     async def close(self) -> None:
         if self._ticker_task:
             self._ticker_task.cancel()
+        if self.notifier is not None:
+            await self.notifier.stop()
+        if self.af.client is not None:
+            await self.af.client.close()
         await super().close()
 
 

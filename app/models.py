@@ -120,3 +120,28 @@ class BotState(Base):
     state_key: Mapped[str] = mapped_column(String(100), primary_key=True)
     state_value: Mapped[Optional[str]] = mapped_column(Text)
     updated_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
+
+
+class AfFixtureMap(Base):
+    """OpenLigaDB-Spiel ↔ API-Football-Fixture (wird einmal ermittelt und gemerkt)."""
+
+    __tablename__ = "af_fixture_map"
+    __table_args__ = (Index("idx_af_fixture", "fixture_id"),)
+
+    match_id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    fixture_id: Mapped[int] = mapped_column(Integer)
+    swapped: Mapped[bool] = mapped_column(Boolean, default=False)   # Heim/Gast vertauscht
+    league_id: Mapped[Optional[str]] = mapped_column(String(10))
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
+
+
+class TeamSubscription(Base):
+    """Vereins-Abo eines Users: der Bot schickt ihm die Spiele dieses Vereins per DM."""
+
+    __tablename__ = "team_subscriptions"
+    __table_args__ = (Index("idx_sub_team", "team_id"),)
+
+    user_id: Mapped[int] = mapped_column(BigInteger, primary_key=True)
+    team_id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    level: Mapped[str] = mapped_column(String(10), default="alles")   # alles | tore
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)

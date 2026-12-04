@@ -39,7 +39,7 @@ def test_events_go_to_conference_and_match_channel(env):
     t = env.make(); t.channels = fc
 
     run(t, store, KO + timedelta(minutes=1))
-    assert [ch for ch, e in pub.sent if e.title == "🟢 Anpfiff!"] == [100, 501, 100, 502]
+    assert [ch for ch, e in pub.sent if e.title.startswith("🟢 Anpfiff")] == [100, 501, 100, 502]
     assert (70001, "live") in fc.status
 
     a["goals"] = [goal(1, 1, 0, 11, "Harry Kane")]

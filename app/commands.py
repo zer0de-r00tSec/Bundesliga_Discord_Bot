@@ -107,18 +107,28 @@ class TickerCog(commands.Cog):
             "`/tabelle` – Ligatabelle\n"
             "`/torjaeger` – Torjägerliste"
         ), inline=False)
+        if settings.subscriptions_enabled:
+            e.add_field(name="📬 Vereins-Abo", value=(
+                "`/abo <verein>` – Spiele deines Vereins per DM (Tore, Karten, Endstand …)\n"
+                "`/abos` – deine Abos verwalten · `/abo_entfernen` – Abo beenden"
+            ), inline=False)
         if is_admin(interaction):
             e.add_field(name="🔧 Admin", value=(
-                "`/status` `/sync` `/reload` `/kanaele`\n"
-                "`/test_spiel` (ganzes Spiel in alle Channels) · `/test_aufraeumen` · `/leeren`\n"
+                "`/status` `/sync` `/reload` `/kanaele` `/af_check` `/abo_center`\n"
+                "`/test_spiel` (ganzes Spiel in alle Channels) · `/test_live` (alle Live-Posts mit Beispieldaten)"
+                " · `/test_boost` · `/test_aufraeumen` · `/leeren`\n"
                 "`/test_anpfiff` `/test_tor` `/test_halbzeit` `/test_abpfiff`\n"
                 "`/test_opener` `/test_konferenz` `/test_tabelle`"
             ), inline=False)
-        e.add_field(name="ℹ️ Ticker", value=(
-            "Anpfiff, Tore (Schütze wird nachgetragen), Halbzeit, Abpfiff und die Tabelle "
-            "kommen automatisch – in die Konferenz und in den Channel des jeweiligen Spiels. "
-            "Daten: OpenLigaDB (Community, wenige Sekunden bis Minuten Verzug, keine Karten)."
-        ), inline=False)
+        if settings.af_enabled:
+            info = ("Vorbericht, Aufstellung, Anpfiff, Tore mit Vorlage, Karten, Wechsel, VAR, Zwischenbilanz, "
+                    "Halbzeit und Abpfiff mit Statistik kommen automatisch – in die Konferenz und in den Channel "
+                    "des jeweiligen Spiels. Daten: API-Football (alle 10 s) + OpenLigaDB.")
+        else:
+            info = ("Anpfiff, Tore (Schütze wird nachgetragen), Halbzeit, Abpfiff und die Tabelle "
+                    "kommen automatisch – in die Konferenz und in den Channel des jeweiligen Spiels. "
+                    "Daten: OpenLigaDB (Community, wenige Sekunden bis Minuten Verzug, keine Karten).")
+        e.add_field(name="ℹ️ Ticker", value=info, inline=False)
         await interaction.response.send_message(embed=e, ephemeral=True)
 
     @app_commands.command(name="heute", description="Spiele heute")
@@ -185,6 +195,7 @@ class TickerCog(commands.Cog):
         if not snap:
             await interaction.followup.send("❌ Keine Spieldaten vorhanden.")
             return
+        snap = self.bot.af.enrich(snap, utcnow())  # live: echte Spieluhr + Vorlagen, falls API-Football aktiv
         await interaction.followup.send(embed=fmt.embed_match_detail(snap))
 
     @app_commands.command(name="verein", description="Vereinsinfos: Tabelle, Form, nächstes Spiel")
@@ -288,6 +299,28 @@ class TickerCog(commands.Cog):
                 f"{'✅' if cm.can_manage() else '❌ Recht **Kanäle verwalten** fehlt'} · "
                 f"{cm.count()} aktiv · Ligen {', '.join(settings.match_channel_league_list)} · "
                 f"angelegt {cm.created} / gelöscht {cm.deleted}"
+            ), inline=False)
+        af = self.bot.af
+        if af.enabled:
+            a = af.status()
+            api = f" · API meldet {a['remaining_api']}/{a['limit_api']} übrig" if a["remaining_api"] is not None else ""
+            e.add_field(name="API-Football", value=(
+                f"✅ {a['requests_today']} Anfragen heute · Budget übrig {a['budget_left']}{api}\n"
+                f"{a['mapped']} Spiele zugeordnet · {a['live']} live"
+                + (f"\n⚠️ {fmt._cut(a['last_error'], 300)}" if a["last_error"] else "")
+            ), inline=False)
+        else:
+            e.add_field(name="API-Football", value="aus (API_FOOTBALL_KEY leer) – nur OpenLigaDB", inline=False)
+        if settings.subscriptions_enabled:
+            try:
+                from app.repositories import subscriptions as sub_repo
+                n_subs, n_users = await sub_repo.count()
+            except Exception:
+                n_subs = n_users = 0
+            nt = self.bot.notifier
+            e.add_field(name="Vereins-Abos", value=(
+                f"{n_subs} Abos von {n_users} Usern · DMs ok {nt.sent if nt else 0} / "
+                f"fehlgeschlagen {nt.failed if nt else 0} · DMs gesperrt {len(nt.blocked) if nt else 0}"
             ), inline=False)
         if st.last_error:
             e.add_field(name="Letzter Fehler", value=fmt._cut(st.last_error, 1000), inline=False)
@@ -432,6 +465,309 @@ class TickerCog(commands.Cog):
         await interaction.followup.send(
             f"🧪 **{snap.home.name} – {snap.away.name}** ({fmt.snap_label(snap)})\n" + "\n".join(report)
             + "\n\nAlles wieder weg: `/test_aufraeumen`", ephemeral=True)
+
+    @app_commands.command(name="af_check", description="API-Football prüfen: Key, Kontingent, Liga-IDs (Admin)")
+    @admin_only()
+    async def cmd_af_check(self, interaction: discord.Interaction):
+        await interaction.response.defer(ephemeral=True, thinking=True)
+        af = self.bot.af
+        if not af.enabled:
+            await interaction.followup.send(
+                "API-Football ist aus. In der `.env` `API_FOOTBALL_KEY=…` setzen und den Bot neu starten.\n"
+                "Bis dahin zeigt `/test_live` alle neuen Posts mit Beispieldaten.", ephemeral=True)
+            return
+        from app.apifootball.client import ApiFootballError
+
+        lines = []
+        try:
+            st = await af.client.account_status()
+            sub = st.get("subscription") or {}
+            req = st.get("requests") or {}
+            lines.append(f"✅ Key ok · Plan **{sub.get('plan', '?')}** bis {sub.get('end', '?')} · "
+                         f"heute {req.get('current', '?')}/{req.get('limit_day', '?')} Anfragen")
+        except ApiFootballError as ex:
+            await interaction.followup.send(f"❌ Key/Verbindung: {ex}", ephemeral=True)
+            return
+        try:
+            leagues = await af.client.leagues("Germany", settings.current_season)
+        except ApiFootballError as ex:
+            leagues = []
+            lines.append(f"⚠️ Ligenliste nicht ladbar: {ex}")
+        configured = settings.af_league_ids
+        by_id, cov = {}, {}
+        for row in leagues:
+            lg = row.get("league") or {}
+            if lg.get("id"):
+                by_id[lg["id"]] = f"{lg.get('name')} ({lg.get('type')})"
+                seasons = row.get("seasons") or []
+                c = (seasons[-1] if seasons else {}).get("coverage") or {}
+                fx = c.get("fixtures") or {}
+                flags = [("Events", fx.get("events")), ("Aufstellung", fx.get("lineups")),
+                         ("Statistik", fx.get("statistics_fixtures")), ("Noten", fx.get("statistics_players")),
+                         ("Ausfälle", c.get("injuries"))]
+                cov[lg["id"]] = " ".join(f"{'✅' if v else '❌'}{n}" for n, v in flags)
+        lines.append("\n**Eingestellt** (`API_FOOTBALL_LEAGUES`):")
+        for code, lid in configured.items():
+            name = by_id.get(lid)
+            lines.append(f"{'✅' if name else '❓'} `{code}` → {lid} {name or '– nicht in der Liste für Deutschland/Saison'}")
+            if lid in cov:
+                lines.append(f"　　{cov[lid]}")
+        missing = [lg for lg in settings.league_list if lg not in configured]
+        if missing:
+            lines.append(f"ℹ️ Ohne API-Football (nur OpenLigaDB): {', '.join(missing)}")
+        if by_id:
+            lines.append("\n**Deutsche Wettbewerbe bei API-Football:**")
+            lines += [f"`{lid:>5}` {name}" for lid, name in sorted(by_id.items())][:30]
+        await interaction.followup.send(fmt._cut("\n".join(lines), 1990), ephemeral=True)
+
+    @app_commands.command(name="test_live",
+                          description="Test: alle Live-Posts (Aufstellung, Karten, Wechsel, VAR, Statistik) durchspielen (Admin)")
+    @app_commands.describe(
+        liga="Welche Liga/Konferenz getestet wird",
+        quelle="Beispieldaten (ohne Key) oder ein echtes, beendetes Spiel von API-Football",
+        saison="nur 'echt': Saison, z.B. 2024 (Free-Plan kennt nur 2022–2024). Leer = letztes Spiel dieser Saison",
+        spieltag="nur 'echt' mit Saison: Spieltag", spiel="nur 'echt' mit Saison: welches Spiel des Spieltags (1 = erstes)",
+    )
+    @app_commands.choices(liga=LIGA_CHOICES, quelle=[
+        app_commands.Choice(name="Beispieldaten (3:1 mit allem, ohne API-Key)", value="beispiel"),
+        app_commands.Choice(name="Echtes Spiel von API-Football (2–4 Anfragen)", value="echt"),
+    ])
+    @admin_only()
+    async def cmd_test_live(self, interaction: discord.Interaction, liga: app_commands.Choice[str] | None = None,
+                            quelle: app_commands.Choice[str] | None = None, saison: int | None = None,
+                            spieltag: app_commands.Range[int, 1, 38] | None = None,
+                            spiel: app_commands.Range[int, 1, 20] = 1):
+        import asyncio
+        import dataclasses
+
+        from app import live_formatters as lfmt
+        from app.apifootball import narrator
+        from app.apifootball.client import ApiFootballError
+        from app.apifootball.demo import demo_raw
+        from app.apifootball.merge import merge
+        from app.apifootball.parse import parse_fixture
+        from app.apifootball.replay import slice_fixture, stages_for
+        from app.apifootball.service import Preview
+
+        await interaction.response.defer(ephemeral=True, thinking=True)
+        league = _lg(liga) or "bl1"
+        real = quelle is not None and quelle.value == "echt"
+        af = self.bot.af
+        async with AsyncSessionLocal() as session:
+            m = (await session.execute(
+                select(Match).where(Match.league_id == league, Match.raw_json.is_not(None), Match.is_finished.is_(True))
+                .order_by(Match.kickoff_utc.desc()).limit(1))).scalars().first()
+        base = parse_match(m.raw_json, m.league_id, m.season) if m else None
+
+        if not real:
+            if base is None:
+                await interaction.followup.send(f"Kein {league}-Spiel in der DB – erst `/sync`.", ephemeral=True)
+                return
+            teams = dict(kickoff=base.kickoff_utc, home=(1, base.home.name), away=(2, base.away.name))
+            stage_list = [(st, el, demo_raw(status=st, elapsed=el, **teams)) for st, el in
+                          [("NS", None), ("1H", 1), ("1H", 31), ("HT", 45), ("2H", 61), ("2H", 72), ("2H", 81),
+                           ("FT", 90)]]
+            pv = Preview(injuries={"home": [("L. Goretzka", "Muscle Injury")], "away": [("N. Süle", "Knee Injury")]},
+                         h2h=[parse_fixture(demo_raw(fixture_id=5, status="FT", **teams))])
+            label = "Beispieldaten (3:1, Karten, Wechsel, VAR …)"
+        else:
+            if not af.enabled:
+                await interaction.followup.send("Für echte Daten braucht es `API_FOOTBALL_KEY` in der `.env`.",
+                                                ephemeral=True)
+                return
+            af_league = settings.af_league_ids.get(league)
+            if not af_league:
+                await interaction.followup.send(f"`{league}` hat keine API-Football-ID (`API_FOOTBALL_LEAGUES`).",
+                                                ephemeral=True)
+                return
+            try:
+                if saison is None:  # letztes beendetes Spiel der laufenden Saison (über die Zuordnung)
+                    if m is None:
+                        await interaction.followup.send("Kein beendetes Spiel in der DB – erst `/sync`.", ephemeral=True)
+                        return
+                    await af.ensure_mapping([m], utcnow())
+                    fid = af.fixture_id(m.match_id)
+                    if not fid:
+                        await interaction.followup.send(
+                            "❌ Spiel konnte keinem API-Football-Spiel zugeordnet werden (Log ansehen). "
+                            "Free-Plan? Dann `saison:2024` angeben.", ephemeral=True)
+                        return
+                else:
+                    rnd = None if league in CUP_LEAGUES else f"Regular Season - {spieltag or 1}"
+                    rows = [parse_fixture(r) for r in await af.client.fixtures_of(af_league, saison, rnd)]
+                    done = sorted((f for f in rows if f and f.finished), key=lambda f: (f.kickoff_utc, f.id))
+                    if league in CUP_LEAGUES:
+                        done = done[::-1]  # Pokal: das jüngste Spiel zuerst
+                    if not done:
+                        await interaction.followup.send(f"Keine beendeten Spiele gefunden ({league}, {saison}, {rnd}).",
+                                                        ephemeral=True)
+                        return
+                    fid = done[min(spiel, len(done)) - 1].id
+                raw = (await af.client.fixtures_by_ids([fid]) or [None])[0]
+                if raw is None:
+                    await interaction.followup.send(f"Spiel {fid} nicht ladbar.", ephemeral=True)
+                    return
+                full = parse_fixture(raw)
+                pv = Preview()
+                try:
+                    for row in await af.client.injuries(fid):
+                        side = full.side_of((row.get("team") or {}).get("id"))
+                        p = row.get("player") or {}
+                        if side and p.get("name"):
+                            pv.injuries.setdefault(side, []).append((p["name"], p.get("reason") or p.get("type") or ""))
+                    pv.h2h = [h for h in (parse_fixture(r) for r in await af.client.head_to_head(
+                        full.home.id, full.away.id, last=6)) if h and h.finished and h.id != fid][:5]
+                except ApiFootballError:
+                    pass
+            except ApiFootballError as ex:
+                await interaction.followup.send(f"❌ API-Football: {ex}", ephemeral=True)
+                return
+            # Basis-Snapshot: eigene Team-IDs (für die Wappen) über den Namen suchen
+            from app.apifootball.mapping import similarity
+            from app.matchdata import MatchSnapshot, TeamInfo
+            from app.repositories.teams import get_all_teams
+
+            async with AsyncSessionLocal() as session:
+                all_teams = await get_all_teams(session)
+
+            def team_info(af_team):
+                best = max(all_teams, key=lambda t: similarity(t.name, af_team.name), default=None)
+                if best is not None and similarity(best.name, af_team.name) >= 70:
+                    return TeamInfo(best.id, best.name, best.short_name)
+                return TeamInfo(-af_team.id, af_team.name, None)
+
+            from app.apifootball.parse import parse_round_matchday
+            base = MatchSnapshot(
+                match_id=-fid, league=league, season=full.season or settings.current_season,
+                matchday=parse_round_matchday(full.round) or 0, group_name=full.round, kickoff_utc=full.kickoff_utc,
+                home=team_info(full.home), away=team_info(full.away), finished=False, score=(0, 0),
+                has_score_data=False, halftime=None, stadium=full.venue, city=full.city)
+            stage_list = [(st, el, slice_fixture(raw, st, el)) for st, el in stages_for(raw)]
+            label = f"echtes Spiel {fid} ({fmt.fmt_local(full.kickoff_utc, '%d.%m.%Y')}, Endstand " \
+                    f"{full.goals[0]}:{full.goals[1]})" if full.goals else f"echtes Spiel {fid}"
+
+        base = dataclasses.replace(base, finished=False, goals=[], score=(0, 0), has_score_data=False,
+                                   halftime=None, penalties=None, extra_time=False, raw={})
+        pub = self.ticker.pub
+        targets = [("Konferenz", settings.ticker_channel_for(league), settings.conference_event_set)]
+        report: list[str] = []
+        if league in settings.match_channel_league_list:
+            try:
+                targets.append(("Spiel-Channel", await self.bot.channels.create_test_channel(base),
+                                settings.match_event_set))
+            except discord.HTTPException as ex:
+                report.append(f"❌ Spiel-Channel: {ex}")
+
+        async def post(ch, embed, file=None, content=None) -> bool:
+            embed.set_author(name="🧪 TEST · " + ("echte Daten" if real else "Beispieldaten"))
+            msg = await pub.send(ch, embed, file, content)
+            if msg:
+                self.bot.test_posts.append((ch, msg.id))
+            await asyncio.sleep(0.6)
+            return bool(msg)
+
+        push = settings.push_content
+        for tlabel, ch, allowed in targets:
+            ok = fail = 0
+            done_keys: set[str] = set()
+            hist: list = []
+            pressure_state: dict[str, int] = {}
+            for status, el, raw_stage in stage_list:
+                fx = parse_fixture(raw_stage)
+                snap = merge(base, fx)
+                res: list[bool] = []
+                home, away = lfmt.short(snap.home), lfmt.short(snap.away)
+                if status == "NS":
+                    if "preview" in allowed:
+                        res.append(await post(ch, lfmt.embed_preview(snap, fx, pv), None,
+                                              lfmt.push_preview(snap) if push else None))
+                    if "lineup" in allowed and fx.has_lineups():
+                        embed, file = await lfmt.post_lineup(snap, fx)
+                        res.append(await post(ch, embed, file, lfmt.push_lineup(snap) if push else None))
+                    ok += sum(res)
+                    fail += len(res) - sum(res)
+                    continue
+                if "ko" not in done_keys:
+                    done_keys.add("ko")
+                    embed, file = await fmt.embed_kickoff(snap)
+                    res.append(await post(ch, embed, file, lfmt.push_kickoff(snap) if push else None))
+                for g in snap.goals:
+                    if f"g{g.score_key}" in done_keys:
+                        continue
+                    done_keys.add(f"g{g.score_key}")
+                    embed, file = await fmt.post_goal(snap, g, f"test{g.score_key}")
+                    res.append(await post(ch, embed, file, lfmt.push_goal(snap, g) if push else None))
+                items = narrator.event_items(fx, home, away, 1)
+                if fx.status in ("1H", "2H") and fx.elapsed is not None:
+                    hs, as_ = fx.stat("home", "Total Shots"), fx.stat("away", "Total Shots")
+                    if hs is not None:
+                        hist.append(narrator.StatPoint(fx.elapsed, (hs, as_ or 0)))
+                    items += [it for it in (narrator.pulse(fx, mm, home, away, 1) for mm in narrator.PULSE_MINUTES
+                                            if mm <= fx.elapsed and fx.elapsed - mm <= 10
+                                            and f"pulse:{mm}" not in done_keys) if it]
+                    it = narrator.pressure(hist, fx, home, away, 1, pressure_state)
+                    items += [it] if it else []
+                    it = narrator.final_phase(fx, home, away, 1)
+                    items += [it] if it else []
+                subs: dict[str, list] = {}
+                for it in items:
+                    if it.key in done_keys or it.kind not in allowed:
+                        continue
+                    done_keys.add(it.key)
+                    if it.kind == "sub":
+                        subs.setdefault(it.group, []).append(it)
+                        continue
+                    res.append(await post(ch, lfmt.embed_item(snap, it), None,
+                                          lfmt.push_item(snap, it) if push else None))
+                for group in subs.values():
+                    res.append(await post(ch, lfmt.embed_subs(snap, group)))
+                stats = "stats" in allowed
+                if status == "HT":
+                    embed, file = await fmt.post_halftime(snap)
+                    res.append(await post(ch, lfmt.add_stats(embed, snap, False) if stats else embed, file,
+                                          lfmt.push_halftime(snap) if push else None))
+                if status == "FT":
+                    embed, file = await fmt.post_fulltime(snap)
+                    res.append(await post(ch, lfmt.add_stats(embed, snap, True) if stats else embed, file,
+                                          lfmt.push_fulltime(snap) if push else None))
+                ok += sum(res)
+                fail += len(res) - sum(res)
+            missing = await pub.check_permissions(ch)
+            report.append(f"{'✅' if not fail else '❌'} {tlabel} <#{ch}>: {ok} Posts"
+                          + (f", {fail} fehlgeschlagen – fehlt: {', '.join(missing) or 'siehe Log'}" if fail else ""))
+        await interaction.followup.send(
+            f"🧪 **{base.home.name} – {base.away.name}** · {label}\n"
+            + "\n".join(report) + "\n\nWas wohin geht: `TICKER_CONFERENCE_EVENTS` / `TICKER_MATCH_EVENTS`.\n"
+            "Alles wieder weg: `/test_aufraeumen`", ephemeral=True)
+
+    @app_commands.command(name="test_boost", description="Test: Boost-Dank und Level-Jubel mit dir als Booster (Admin)")
+    @app_commands.describe(level="Welches Level-Up gezeigt werden soll")
+    @admin_only()
+    async def cmd_test_boost(self, interaction: discord.Interaction, level: app_commands.Range[int, 1, 3] = 2):
+        from app import boost
+
+        await interaction.response.defer(ephemeral=True, thinking=True)
+        member = interaction.user if isinstance(interaction.user, discord.Member) else None
+        if member is None:
+            await interaction.followup.send("Nur im Server nutzbar.", ephemeral=True)
+            return
+        ch = boost._channel(self.bot, member.guild)
+        if ch is None:
+            await interaction.followup.send("Kein Channel: `DISCORD_BOOST_CHANNEL_ID` oder Willkommens-Channel "
+                                            "setzen, oder in Discord einen System-Channel festlegen.", ephemeral=True)
+            return
+        sent = []
+        for embed in (boost.thanks_embed(member), boost.level_embed(member.guild, level)):
+            embed.set_author(name="🧪 TEST")
+            try:
+                msg = await ch.send(embed=embed, allowed_mentions=discord.AllowedMentions(users=False))
+                self.bot.test_posts.append((ch.id, msg.id))
+                sent.append(msg)
+            except discord.HTTPException as ex:
+                await interaction.followup.send(f"❌ Posten in <#{ch.id}> fehlgeschlagen: {ex}", ephemeral=True)
+                return
+        await interaction.followup.send(f"✅ Boost-Dank und Level-{level}-Jubel in <#{ch.id}> gepostet. "
+                                        f"Weg damit: `/test_aufraeumen`", ephemeral=True)
 
     @app_commands.command(name="test_aufraeumen", description="Alle Test-Nachrichten und Test-Channels löschen (Admin)")
     @admin_only()
